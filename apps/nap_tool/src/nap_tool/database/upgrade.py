@@ -23,6 +23,7 @@ from nap_tool.database.schema import (
     ARTIFACT_GUARDS,
     ARTIFACT_SCHEMA,
     DB_VERSION,
+    PROPOSAL_SCHEMA,
     TABLE_TYPE_XLSX_MEASURES,
     TABLE_TYPE_XLSX_MEASURES_NAME,
     require_version,
@@ -295,10 +296,18 @@ def _seed_xlsx_measure_type(connection: sqlite3.Connection) -> bool:
     return True
 
 
+def _proposal_tables(root: Path) -> dict[str, int]:
+    """DB_VERSION 25 -> 26: add the location proposal tables (ADR-0008); safe to rerun."""
+    with closing(sqlite3.connect(root / "nap_tool.sqlite")) as connection:
+        connection.executescript(PROPOSAL_SCHEMA)
+    return {"proposal_tables": 2}
+
+
 UPGRADES: dict[int, Callable[[Path], dict[str, int]]] = {
     20: _classification_pointers,
     21: _compact_sheet_column,
     22: _source_publication_status,
     23: _extraction_artifacts,
     24: _xlsx_slots,
+    25: _proposal_tables,
 }

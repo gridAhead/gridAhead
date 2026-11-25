@@ -355,7 +355,8 @@ def test_upgrade_fills_source_type_and_renames_the_imported_type(tmp_path: Path)
                 "xlsx_without_source_type": 1,
                 "table_type_renamed": 1,
             },
-        )
+        ),
+        (25, {"proposal_tables": 2}),
     ]
     with closing(sqlite3.connect(path)) as connection:
         types = dict(connection.execute("SELECT id, source_type FROM document"))
