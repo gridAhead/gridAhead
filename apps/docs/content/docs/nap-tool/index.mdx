@@ -100,8 +100,10 @@ src/nap_tool/
 registers the newest NAP report per DSO in `nap_tool.sqlite`, without
 downloading it. It reports how many documents it found and how many are new; a
 registered document counts as known from then on, even before its PDF is
-downloaded. `download` fetches the PDFs of registered documents that have none
-yet and stores each as `pdf/<slug>/<hash>.pdf`. Stored files are never
+downloaded. `download` fetches the PDF of each DSO's newest registered document
+if it has none yet, and stores it as `pdf/<slug>/<hash>.pdf`. Older documents
+without a file (history migrated from the legacy database, or reports superseded
+before download) are skipped; fetch one with `--document <id>`. Stored files are never
 overwritten, and the `document` table keeps every version. Extraction output
 stays unchanged by review; reviews and cleaning write new files next to it.
 
