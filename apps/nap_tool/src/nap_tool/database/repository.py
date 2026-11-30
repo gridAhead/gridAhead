@@ -123,6 +123,11 @@ def documents_for_download(
 ) -> list[sqlite3.Row]:
     """Select pending documents, or downloaded documents for a forced refresh.
 
+    A document is pending when it has no file and is the newest registered document of its
+    DSO and source. Older documents without a file are history (rows migrated from the
+    legacy database, or discoveries superseded before download); only an explicit
+    `document` selects them.
+
     Args:
         database: Metadata database.
         provider: Optional provider slug.
@@ -136,6 +141,11 @@ def documents_for_download(
     parameters: list[str | int] = []
     if not force:
         query += " AND d.file_path IS NULL"
+        if document is None:
+            query += (
+                " AND d.id=(SELECT MAX(n.id) FROM document n "
+                "WHERE n.dso_id=d.dso_id AND n.source=d.source)"
+            )
     elif document is None:
         query += " AND d.is_selected=1 AND d.source_url IS NOT NULL"
     if provider is not None:
