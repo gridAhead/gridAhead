@@ -18,4 +18,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Landing page: replace the grid mockup with a stylized map ([#9](https://github.com/gridAhead/gridAhead/issues/9)).
 
+### Fixed
+
+- `nap-tool download` without `--document` fetches only the newest registered document per DSO, no longer the 88 older reports migrated from the legacy database; fetch an older one with `--document <id>` ([#32](https://github.com/gridAhead/gridAhead/pull/32)).
+
 [Unreleased]: https://github.com/gridAhead/gridAhead/commits/develop
