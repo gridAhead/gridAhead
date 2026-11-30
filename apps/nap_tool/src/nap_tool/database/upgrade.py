@@ -159,10 +159,12 @@ def _extraction_artifacts(root: Path) -> dict[str, int]:
                     candidates.append((extract_id, document_id, relative, parts[2], None))
         candidates.extend(
             connection.execute(
-                "SELECT e.id, e.document_id, j.value->>'$.path', j.value->>'$.hash', e.tool "
+                # json_extract, not ->>: the operator needs SQLite 3.38, Ubuntu 22.04 ships 3.37.
+                "SELECT e.id, e.document_id, json_extract(j.value, '$.path'), "
+                "json_extract(j.value, '$.hash'), e.tool "
                 "FROM extract_table e, json_each(e.extract_table_notes, '$.native_files') j "
                 "WHERE e.artifact_id IS NULL AND e.tool='llmPDF' "
-                "AND j.value->>'$.path' LIKE '%/native/output.md'"
+                "AND json_extract(j.value, '$.path') LIKE '%/native/output.md'"
             )
         )
         artifacts: dict[tuple[int, str], int] = {}
