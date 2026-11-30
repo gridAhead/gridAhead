@@ -34,6 +34,12 @@ The public portal where DSOs upload their NAP documents; the only source `discov
 One source file a DSO published for a NAP round, in one of several document kinds.
 _Avoid_: file, upload, PDF (as a general term)
 
+**Upload slot**:
+The VNBdigital slot a document was uploaded to: NAP report, measure list or compact sheet.
+Stored as `document.source_type` (`report`, `measures`, `compact`).
+_Source term_: NETZAUSBAUPLAN, NETZAUSBAUPLAN_MASSNAHMEN, NETZAUSBAUPLAN_KOMPAKT
+_Avoid_: document type (clashes with table type)
+
 **NAP report**:
 The PDF document of a NAP: prose plus tables.
 

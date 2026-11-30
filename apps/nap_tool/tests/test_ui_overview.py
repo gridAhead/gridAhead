@@ -444,7 +444,7 @@ def test_extract_review_metadata_actions(overview_client: TestClient, tmp_path: 
             "/api/overview/extract-tables?document_id=5&table_type=2"
         ).json()
     ] == [11]
-    assert overview_client.patch(endpoint, json={**base, "table_type": 3}).status_code == 422
+    assert overview_client.patch(endpoint, json={**base, "table_type": 99}).status_code == 422
     unclassified = overview_client.patch(endpoint, json={**base, "table_type": None})
     assert unclassified.json()["table_type"] is None
 
@@ -528,6 +528,7 @@ def test_custom_types_classification_and_deletion(
     assert [(item["id"], item["name"]) for item in types] == [
         (1, "Maßnahmentabelle"),
         (2, "Regionale Szenarioparameter"),
+        (3, "Maßnahmentabelle (XLSX-Vorlage)"),
     ]
     created = client.post("/api/table-types", json={"name": "  Custom type  "})
     assert created.status_code == 201

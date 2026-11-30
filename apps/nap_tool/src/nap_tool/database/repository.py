@@ -19,6 +19,11 @@ from nap_tool.data import checked_file, write_bytes
 from nap_tool.database.schema import connect
 from nap_tool.document_metadata import infer_nap_year, version_dates
 
+# Content signatures and storage of the VNBdigital upload slots (`document.source_type`).
+XLSX_SOURCE_TYPES = frozenset({"measures", "compact"})
+_PDF_SIGNATURE = b"%PDF"
+_XLSX_SIGNATURE = b"PK\x03\x04"
+
 
 def now() -> str:
     """Return an ISO-8601 UTC timestamp.
@@ -43,6 +48,7 @@ class Candidate:
         version: Source version or validity date.
         source_publication_status: Publication label supplied by the source, when available.
         nap_year: NAP round stated by the source; inferred from title and version if None.
+        source_type: Upload slot: `report`, `measures` or `compact`.
     """
 
     provider_slug: str
@@ -54,6 +60,7 @@ class Candidate:
     version: str | None = None
     nap_year: int | None = None
     source_publication_status: str | None = None
+    source_type: str | None = "report"
 
 
 def store_candidates(database: Path, candidates: list[Candidate]) -> tuple[int, int]:
@@ -86,7 +93,8 @@ def store_candidates(database: Path, candidates: list[Candidate]) -> tuple[int, 
             if stable_id:
                 # Older imports can lack a version. The stable file ID still identifies them.
                 existing = connection.execute(
-                    "SELECT id, hash, source_url, version, source_publication_status FROM document "
+                    "SELECT id, hash, source_url, version, source_publication_status, source_type "
+                    "FROM document "
                     "WHERE dso_id=? AND source=? AND source_document_id=? "
                     "AND (version IS ? OR version IS NULL OR ? IS NULL) "
                     "ORDER BY (version IS ?) DESC, id DESC LIMIT 1",
@@ -101,7 +109,8 @@ def store_candidates(database: Path, candidates: list[Candidate]) -> tuple[int, 
                 ).fetchone()
             else:
                 existing = connection.execute(
-                    "SELECT id, hash, source_url, version, source_publication_status FROM document "
+                    "SELECT id, hash, source_url, version, source_publication_status, source_type "
+                    "FROM document "
                     "WHERE dso_id=? AND source=? "
                     "AND COALESCE(source_document_id, '')=COALESCE(?, '') AND source_url=? "
                     "ORDER BY id DESC LIMIT 1",
@@ -112,13 +121,14 @@ def store_candidates(database: Path, candidates: list[Candidate]) -> tuple[int, 
                     connection.execute(
                         "UPDATE document SET title=?, version=?, current_to=?, source_url=?, "
                         "source_publication_status=COALESCE(?, source_publication_status), "
-                        "updated_at=? WHERE id=?",
+                        "source_type=COALESCE(source_type, ?), updated_at=? WHERE id=?",
                         (
                             candidate.title,
                             version,
                             current_to,
                             candidate.source_url,
                             status,
+                            candidate.source_type,
                             stamp,
                             existing["id"],
                         ),
@@ -127,19 +137,28 @@ def store_candidates(database: Path, candidates: list[Candidate]) -> tuple[int, 
                     existing["source_url"] != candidate.source_url
                     or (stable_id and existing["version"] is None and version is not None)
                     or (status is not None and status != existing["source_publication_status"])
+                    or (existing["source_type"] is None and candidate.source_type is not None)
                 ):
                     connection.execute(
                         "UPDATE document SET source_url=?, version=COALESCE(version, ?), "
                         "source_publication_status=COALESCE(?, source_publication_status), "
-                        "updated_at=? WHERE id=?",
-                        (candidate.source_url, version, status, stamp, existing["id"]),
+                        "source_type=COALESCE(source_type, ?), updated_at=? WHERE id=?",
+                        (
+                            candidate.source_url,
+                            version,
+                            status,
+                            candidate.source_type,
+                            stamp,
+                            existing["id"],
+                        ),
                     )
                 known += 1
                 continue
             connection.execute(
                 "INSERT INTO document(dso_id, title, source_document_id, source_url, source, "
-                "version, current_to, source_publication_status, nap_year, is_selected, "
-                "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)",
+                "version, current_to, source_publication_status, source_type, nap_year, "
+                "is_selected, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)",
                 (
                     dso_id,
                     candidate.title,
@@ -149,6 +168,7 @@ def store_candidates(database: Path, candidates: list[Candidate]) -> tuple[int, 
                     version,
                     current_to,
                     status,
+                    candidate.source_type,
                     candidate.nap_year
                     if candidate.nap_year is not None
                     else infer_nap_year(candidate.title, candidate.version),
@@ -166,9 +186,9 @@ def documents_for_download(
     """Select pending documents, or downloaded documents for a forced refresh.
 
     A document is pending when it has no file and is the newest registered document of its
-    DSO and source. Older documents without a file are history (rows migrated from the
-    legacy database, or discoveries superseded before download); only an explicit
-    `document` selects them.
+    DSO, source and upload slot (`source_type`). Older documents without a file are history
+    (rows migrated from the legacy database, or discoveries superseded before download);
+    only an explicit `document` selects them.
 
     Args:
         database: Metadata database.
@@ -186,7 +206,8 @@ def documents_for_download(
         if document is None:
             query += (
                 " AND d.id=(SELECT MAX(n.id) FROM document n "
-                "WHERE n.dso_id=d.dso_id AND n.source=d.source)"
+                "WHERE n.dso_id=d.dso_id AND n.source=d.source "
+                "AND n.source_type IS d.source_type)"
             )
     elif document is None:
         query += " AND d.is_selected=1 AND d.source_url IS NOT NULL"
@@ -223,50 +244,74 @@ def create_download_run(database: Path, script: str) -> int:
 def record_download(
     database: Path, root: Path, row: sqlite3.Row, content: bytes, run_id: int
 ) -> tuple[int, bool]:
-    """Persist a verified PDF and its first download run.
+    """Persist a verified PDF report or XLSX file and its first download run.
+
+    The content must match the document's upload slot: a PDF for `report`, an XLSX for
+    `measures` and `compact`. A new VNBdigital file replaces the selected file of the same
+    DSO, NAP round and slot, including a locally imported one; deselected files lose their
+    compact sheet mark, and a file from the compact slot takes it over. Bytes already stored
+    for the DSO are not stored again: a stored file without a source ID (a local import)
+    gets the VNBdigital provenance of the download instead.
 
     Args:
         database: Metadata database.
         root: Data repository root.
         row: Discovered document.
-        content: PDF bytes.
+        content: Downloaded bytes.
         run_id: Download invocation ID.
 
     Returns:
         Document ID and whether this content was newly stored.
 
     Raises:
-        ValueError: If content is not a PDF.
+        ValueError: If the content does not match the document's slot.
     """
-    if not content.startswith(b"%PDF"):
-        raise ValueError(f"Source did not return a PDF: document #{row['id']}")
+    spreadsheet = row["source_type"] in XLSX_SOURCE_TYPES
+    if not content.startswith(_XLSX_SIGNATURE if spreadsheet else _PDF_SIGNATURE):
+        expected = "an XLSX" if spreadsheet else "a PDF"
+        raise ValueError(f"Source did not return {expected}: document #{row['id']}")
     digest = hashlib.sha256(content).hexdigest()
-    relative = f"pdf/{row['slug']}/{digest[:16]}.pdf"
+    relative = (
+        f"documents/{row['slug']}/{digest[:16]}.xlsx"
+        if spreadsheet
+        else f"pdf/{row['slug']}/{digest[:16]}.pdf"
+    )
     write_bytes(root, relative, content)
     with connect(database) as connection:
         existing = connection.execute(
-            "SELECT id, source, source_document_id FROM document WHERE dso_id=? AND hash=?",
+            "SELECT id, source, source_document_id, is_selected, nap_year FROM document "
+            "WHERE dso_id=? AND hash=?",
             (row["dso_id"], digest),
         ).fetchone()
         if existing is not None and existing["id"] != row["id"]:
             if row["hash"] is None:
-                if (
+                same_file = (
                     row["source"] == existing["source"] == "vnbdigital"
                     and row["source_document_id"]
                     and row["source_document_id"] == existing["source_document_id"]
-                ):
+                )
+                imported = row["source"] == "vnbdigital" and existing["source_document_id"] is None
+                if same_file or imported:
                     connection.execute(
-                        "UPDATE document SET source_url=?, version=COALESCE(?, version), "
+                        "UPDATE document SET source=?, source_document_id=?, source_url=?, "
+                        "version=COALESCE(?, version), "
                         "source_publication_status=COALESCE(?, source_publication_status), "
-                        "updated_at=? WHERE id=?",
+                        "source_type=COALESCE(?, source_type), updated_at=? WHERE id=?",
                         (
+                            row["source"],
+                            row["source_document_id"],
                             row["source_url"],
                             row["version"],
                             row["source_publication_status"],
+                            row["source_type"],
                             now(),
                             existing["id"],
                         ),
                     )
+                    if row["source_type"] == "compact" and existing["is_selected"]:
+                        _mark_compact_sheet(
+                            connection, existing["id"], row["dso_id"], existing["nap_year"]
+                        )
                 connection.execute("DELETE FROM document WHERE id=?", (row["id"],))
             return existing["id"], False
         if row["hash"] == digest:
@@ -280,25 +325,33 @@ def record_download(
                 (run_id, digest, relative, stamp, document_id),
             )
             if row["source"] == "vnbdigital":
-                # One current NAP per operator and NAP year: a new report replaces the
-                # previous one of the same year, never the plans of other years.
+                # One current file per operator, NAP round and slot: a new measure list
+                # replaces the previous one (also a locally imported one) of the same round,
+                # never the report, the compact sheet or the plans of other rounds.
                 connection.execute(
-                    "UPDATE document SET is_selected=0 WHERE dso_id=? AND source=? "
-                    "AND nap_year IS ? AND id<>?",
-                    (row["dso_id"], row["source"], row["nap_year"], document_id),
+                    "UPDATE document SET is_selected=0, is_compact_sheet=0 "
+                    "WHERE dso_id=? AND nap_year IS ? AND source_type IS ? AND id<>? "
+                    "AND source IN (?, 'local_import')",
+                    (
+                        row["dso_id"],
+                        row["nap_year"],
+                        row["source_type"],
+                        document_id,
+                        row["source"],
+                    ),
                 )
             elif row["source_document_id"] is not None:
                 connection.execute(
-                    "UPDATE document SET is_selected=0 WHERE dso_id=? AND source=? "
-                    "AND source_document_id=? AND id<>?",
+                    "UPDATE document SET is_selected=0, is_compact_sheet=0 "
+                    "WHERE dso_id=? AND source=? AND source_document_id=? AND id<>?",
                     (row["dso_id"], row["source"], row["source_document_id"], document_id),
                 )
         else:
             document_id = connection.execute(
                 "INSERT INTO document(dso_id, created_by_run_id, title, source_document_id, "
                 "hash, source_url, source, version, current_to, nap_year, "
-                "source_publication_status, file_path, created_at, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+                "source_publication_status, source_type, file_path, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
                 (
                     row["dso_id"],
                     run_id,
@@ -311,19 +364,44 @@ def record_download(
                     row["current_to"],
                     row["nap_year"],
                     row["source_publication_status"],
+                    row["source_type"],
                     relative,
                     stamp,
                     stamp,
                 ),
             ).fetchone()[0]
-            connection.execute("UPDATE document SET is_selected=0 WHERE id=?", (row["id"],))
+            connection.execute(
+                "UPDATE document SET is_selected=0, is_compact_sheet=0 WHERE id=?", (row["id"],)
+            )
+        if row["source_type"] == "compact":
+            _mark_compact_sheet(connection, document_id, row["dso_id"], row["nap_year"])
         return document_id, True
+
+
+def _mark_compact_sheet(
+    connection: sqlite3.Connection, document_id: int, dso_id: int, nap_year: int | None
+) -> None:
+    """Make a document its DSO's compact sheet of the round, replacing the previous mark."""
+    if nap_year is None:
+        return
+    stamp = now()
+    connection.execute(
+        "UPDATE document SET is_compact_sheet=0, updated_at=? "
+        "WHERE dso_id=? AND nap_year=? AND is_compact_sheet=1 AND id<>?",
+        (stamp, dso_id, nap_year, document_id),
+    )
+    connection.execute(
+        "UPDATE document SET is_compact_sheet=1, updated_at=? WHERE id=? AND is_compact_sheet=0",
+        (stamp, document_id),
+    )
 
 
 def documents_for_extraction(
     database: Path, provider: str | None, document: str | None, tool: str, force: bool
 ) -> list[sqlite3.Row]:
     """Select downloaded documents needing extraction with a tool.
+
+    The `xlsx` tool reads XLSX documents, every other tool PDF documents.
 
     Args:
         database: Metadata database.
@@ -335,11 +413,11 @@ def documents_for_extraction(
     Returns:
         Matching document rows.
     """
+    suffix = ".xlsx" if tool == "xlsx" else ".pdf"
     query = (
-        "SELECT d.*, v.slug FROM document d JOIN dso v ON v.id=d.dso_id "
-        "WHERE d.file_path LIKE '%.pdf'"
+        "SELECT d.*, v.slug FROM document d JOIN dso v ON v.id=d.dso_id WHERE d.file_path LIKE ?"
     )
-    parameters: list[str | int] = []
+    parameters: list[str | int] = [f"%{suffix}"]
     if document is None:
         query += " AND d.is_selected=1"
     if not force:
@@ -362,14 +440,14 @@ def documents_for_extraction(
 
 
 def verify_document(root: Path, row: sqlite3.Row) -> Path:
-    """Verify a document's PDF before extraction.
+    """Verify a document's file before extraction.
 
     Args:
         root: Data repository root.
         row: Downloaded document row.
 
     Returns:
-        Verified PDF path.
+        Verified file path.
     """
     return checked_file(root, row["file_path"], row["hash"])
 

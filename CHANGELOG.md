@@ -13,13 +13,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - gridAhead logo, favicon and Apple touch icon; partner and funder logos on the website and in the README.
 - Cloudflare Wrangler configuration for deploying the website.
 - This changelog.
+- `nap-tool discover` and `download` handle VNBdigital's XLSX measure lists and compact sheets next to the PDF report; `nap-tool extract --tool xlsx` reads them, types measure tables as `Maßnahmentabelle (XLSX-Vorlage)`, cleans them and marks the compact sheet. `DB_VERSION` 24 -> 25 adds `document.source_type`; run `nap-tool upgrade` ([#31](https://github.com/gridAhead/gridAhead/issues/31)).
 
 ### Changed
 
 - Landing page: replace the grid mockup with a stylized map ([#9](https://github.com/gridAhead/gridAhead/issues/9)).
+- `nap-tool discover` ranks the files of a round by latest upload; FINAL only breaks ties, because DSOs corrected FINAL uploads with later DRAFTs ([#31](https://github.com/gridAhead/gridAhead/issues/31)).
 
 ### Fixed
 
 - `nap-tool download` without `--document` fetches only the newest registered document per DSO, no longer the 88 older reports migrated from the legacy database; fetch an older one with `--document <id>` ([#32](https://github.com/gridAhead/gridAhead/pull/32)).
+- The 23 -> 24 upgrade no longer needs SQLite 3.38 (`json_extract` instead of `->>`).
 
 [Unreleased]: https://github.com/gridAhead/gridAhead/commits/develop

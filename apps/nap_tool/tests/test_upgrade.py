@@ -23,6 +23,15 @@ from nap_tool.database.upgrade import upgrade_repository
 
 GENERATION = "scheme_1_" + "a" * 32
 
+# Step 24 -> 25 on a database built from the current SCHEMA: type 3 is already seeded.
+XLSX_SLOTS_UNCHANGED = {
+    "source_type_report": 0,
+    "source_type_measures": 0,
+    "source_type_compact": 0,
+    "xlsx_without_source_type": 0,
+    "table_type_renamed": 0,
+}
+
 
 def _make_db(root: Path, version: int) -> Path:
     path = root / "nap_tool.sqlite"
@@ -65,6 +74,7 @@ def test_link_becomes_pointer(legacy: Path, kind: str) -> None:
         (21, {"document_columns_added": 0}),
         (22, {"document_columns_added": 0}),
         (23, {"markdown_artifacts": 0}),
+        (24, XLSX_SLOTS_UNCHANGED),
     ]
     assert _user_version(legacy / "nap_tool.sqlite") == DB_VERSION
     assert not os.path.lexists(link)
@@ -94,6 +104,7 @@ def test_bad_link_keeps_old_version_and_can_be_rerun(legacy: Path, target: str, 
         (21, {"document_columns_added": 0}),
         (22, {"document_columns_added": 0}),
         (23, {"markdown_artifacts": 0}),
+        (24, XLSX_SLOTS_UNCHANGED),
     ]
 
 
@@ -104,6 +115,7 @@ def test_repository_without_classification_output(legacy: Path) -> None:
         (21, {"document_columns_added": 0}),
         (22, {"document_columns_added": 0}),
         (23, {"markdown_artifacts": 0}),
+        (24, XLSX_SLOTS_UNCHANGED),
     ]
     assert _user_version(legacy / "nap_tool.sqlite") == DB_VERSION
 
@@ -146,6 +158,7 @@ def test_compact_sheet_column_is_added_to_a_version_21_database(tmp_path: Path) 
         (21, {"document_columns_added": 1}),
         (22, {"document_columns_added": 0}),
         (23, {"markdown_artifacts": 0}),
+        (24, XLSX_SLOTS_UNCHANGED),
     ]
     with closing(sqlite3.connect(path)) as connection:
         columns = [row[1] for row in connection.execute("PRAGMA table_info(document)")]
@@ -178,6 +191,7 @@ def test_publication_status_upgrade_preserves_existing_documents(tmp_path: Path)
     assert upgrade_repository(tmp_path) == [
         (22, {"document_columns_added": 1}),
         (23, {"markdown_artifacts": 0}),
+        (24, {**XLSX_SLOTS_UNCHANGED, "source_type_report": 1}),
     ]
     assert upgrade_repository(tmp_path) == []
     with closing(sqlite3.connect(path)) as connection:
