@@ -380,7 +380,7 @@ tables. Changing a Set’s filters invalidates its generated outputs.
 ## Data version
 
 `nap_tool.sqlite` carries the nap_data format version in `PRAGMA user_version`;
-this nap_tool expects `DB_VERSION = 21` (`src/nap_tool/database/schema.py`). Every
+this nap_tool expects `DB_VERSION = 24` (`src/nap_tool/database/schema.py`). Every
 database open refuses another version and says whether to update nap_tool or
 nap_data, and `nap-tool ui` prints the version on startup. `connect()` creates the
 schema in an empty file and never upgrades. If nap_data is older than this
