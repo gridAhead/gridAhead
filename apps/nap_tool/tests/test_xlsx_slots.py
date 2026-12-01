@@ -225,6 +225,30 @@ def test_compact_slot_takes_over_the_mark(tmp_path: Path) -> None:
     assert documents["measures_m1.xlsx"]["is_selected"] == 1
 
 
+def test_swapped_slots_keep_the_mark_on_the_anchored_workbook(tmp_path: Path) -> None:
+    """AllgäuNetz: the compact sheet in the measures slot keeps the mark."""
+    database = tmp_path / "nap_tool.sqlite"
+    store_candidates(database, [_candidate("measures", "m1"), _candidate("compact", "c1")])
+    _download(database, tmp_path, _workbook(measures=False, compact=True), "measures_m1.xlsx")
+    _download(database, tmp_path, _workbook(), "compact_c1.xlsx")
+
+    documents = _documents(database)
+    assert documents["measures_m1.xlsx"]["is_compact_sheet"] == 1
+    assert documents["compact_c1.xlsx"]["is_compact_sheet"] == 0
+
+
+def test_compact_slot_without_anchor_is_marked(tmp_path: Path) -> None:
+    """A compact sheet in another layout is marked if no workbook of the round has the anchor."""
+    database = tmp_path / "nap_tool.sqlite"
+    store_candidates(database, [_candidate("measures", "m1"), _candidate("compact", "c1")])
+    _download(database, tmp_path, _workbook(), "measures_m1.xlsx")
+    _download(database, tmp_path, _workbook(measures=False, note="own layout"), "compact_c1.xlsx")
+
+    documents = _documents(database)
+    assert documents["measures_m1.xlsx"]["is_compact_sheet"] == 0
+    assert documents["compact_c1.xlsx"]["is_compact_sheet"] == 1
+
+
 def _extract(database: Path, root: Path, document: str) -> object:
     [row] = documents_for_extraction(database, None, document, "xlsx", False)
     output = root / "staging" / str(row["id"])

@@ -116,7 +116,10 @@ sheet an XLSX, and stores it as `pdf/<slug>/<hash>.pdf` or
 `documents/<slug>/<hash>.xlsx`. A new file replaces the selected file of the same
 DSO, NAP round and slot, also a locally imported one, never the files of other
 slots or rounds. A deselected document loses its compact sheet mark, and a file
-from the compact slot becomes the DSO's compact sheet of the round. If the bytes
+from the compact slot becomes the DSO's compact sheet of the round, unless it
+lacks the compact sheet anchor while another selected workbook of the round has
+it (uploads swapped between the slots): then that workbook keeps or gets the
+mark. If the bytes
 are already stored for the DSO, nothing is stored again; a stored file without a
 VNBdigital ID (a local import) takes over the VNBdigital ID and URL, so the next
 `discover` knows it. Older documents without a file (history migrated from the

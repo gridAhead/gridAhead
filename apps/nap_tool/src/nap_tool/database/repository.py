@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
+import zipfile
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -18,6 +19,7 @@ from pathlib import Path
 from nap_tool.data import checked_file, write_bytes
 from nap_tool.database.schema import connect
 from nap_tool.document_metadata import infer_nap_year, version_dates
+from nap_tool.extractor.tools.xlsx_tool import has_compact_sheet
 
 # Content signatures and storage of the VNBdigital upload slots (`document.source_type`).
 XLSX_SOURCE_TYPES = frozenset({"measures", "compact"})
@@ -249,7 +251,8 @@ def record_download(
     The content must match the document's upload slot: a PDF for `report`, an XLSX for
     `measures` and `compact`. A new VNBdigital file replaces the selected file of the same
     DSO, NAP round and slot, including a locally imported one; deselected files lose their
-    compact sheet mark, and a file from the compact slot takes it over. Bytes already stored
+    compact sheet mark, and a file from the compact slot takes it over (see
+    `_mark_compact_sheet` for swapped uploads). Bytes already stored
     for the DSO are not stored again: a stored file without a source ID (a local import)
     gets the VNBdigital provenance of the download instead.
 
@@ -310,7 +313,7 @@ def record_download(
                     )
                     if row["source_type"] == "compact" and existing["is_selected"]:
                         _mark_compact_sheet(
-                            connection, existing["id"], row["dso_id"], existing["nap_year"]
+                            connection, root, existing["id"], row["dso_id"], existing["nap_year"]
                         )
                 connection.execute("DELETE FROM document WHERE id=?", (row["id"],))
             return existing["id"], False
@@ -374,16 +377,35 @@ def record_download(
                 "UPDATE document SET is_selected=0, is_compact_sheet=0 WHERE id=?", (row["id"],)
             )
         if row["source_type"] == "compact":
-            _mark_compact_sheet(connection, document_id, row["dso_id"], row["nap_year"])
+            _mark_compact_sheet(connection, root, document_id, row["dso_id"], row["nap_year"])
         return document_id, True
 
 
 def _mark_compact_sheet(
-    connection: sqlite3.Connection, document_id: int, dso_id: int, nap_year: int | None
+    connection: sqlite3.Connection,
+    root: Path,
+    document_id: int,
+    dso_id: int,
+    nap_year: int | None,
 ) -> None:
-    """Make a document its DSO's compact sheet of the round, replacing the previous mark."""
+    """Mark the DSO's compact sheet of the round after a download from the compact slot.
+
+    The file from the compact slot gets the mark, replacing the previous one, unless it lacks
+    the compact sheet anchor while another selected workbook of the round has it: some DSOs
+    upload their measure list into the compact slot and vice versa (AllgäuNetz 2026). The
+    anchored workbook then gets the mark, the one already marked first. Without an anchor in
+    any workbook the slot decides.
+    """
     if nap_year is None:
         return
+    workbooks = connection.execute(
+        "SELECT id, file_path FROM document WHERE dso_id=? AND nap_year=? AND is_selected=1 "
+        "AND file_path LIKE '%.xlsx' ORDER BY id=? DESC, is_compact_sheet DESC, id DESC",
+        (dso_id, nap_year, document_id),
+    ).fetchall()
+    document_id = next(
+        (row["id"] for row in workbooks if _has_anchor(root / row["file_path"])), document_id
+    )
     stamp = now()
     connection.execute(
         "UPDATE document SET is_compact_sheet=0, updated_at=? "
@@ -394,6 +416,13 @@ def _mark_compact_sheet(
         "UPDATE document SET is_compact_sheet=1, updated_at=? WHERE id=? AND is_compact_sheet=0",
         (stamp, document_id),
     )
+
+
+def _has_anchor(path: Path) -> bool:
+    try:
+        return has_compact_sheet(path)
+    except (OSError, zipfile.BadZipFile):
+        return False
 
 
 def documents_for_extraction(
