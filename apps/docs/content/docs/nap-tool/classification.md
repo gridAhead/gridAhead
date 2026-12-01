@@ -124,18 +124,18 @@ flagged `duplicate_of=`. The key is DSO × subgrid area × grid level (first ent
 `T+10`, `Zielnetz 2045`; anything else is counted as unassigned, never guessed from
 dates) × category group × quantity, and the same key as a DSO total.
 
-| Category group | `inferred_project_category` |
-| --- | --- |
-| Neubau | `new` |
-| Ersatz(neubau) mit Erhöhung; Netzoptimierung und -verstärkung | `replacement_increase`, `optimization` |
-| Reiner Ersatz (1:1) / Rückbau / Altlastentsorgung | `replacement_no_increase`, `dismantling` |
+| Category group                                                | `inferred_project_category`              |
+| ------------------------------------------------------------- | ---------------------------------------- |
+| Neubau                                                        | `new`                                    |
+| Ersatz(neubau) mit Erhöhung; Netzoptimierung und -verstärkung | `replacement_increase`, `optimization`   |
+| Reiner Ersatz (1:1) / Rückbau / Altlastentsorgung             | `replacement_no_increase`, `dismantling` |
 
 - Lines (HV, MV, LV): km (`line_length_km`) and cost. Stations (EHV/HV, HV/MV, MV/LV):
   MVA (`capacity_change_mva`), cost and station count.
 - Cost is `reported_amount_eur`; the sheet's `geschätzter Bedarf` is in Mio. EUR
   (`cost_divisor`).
 - Station count is the number of `measure` records with `inferred_asset_class ==
-  station` (collective rows excluded). DSOs fill the count in by hand, so its status is at
+station` (collective rows excluded). DSOs fill the count in by hand, so its status is at
   worst `warn`.
 - Subgrid areas are matched after strip and casefold. Records without `subgrid_area` count
   toward the DSO total only, unless the sheet names exactly one subgrid area. Names that

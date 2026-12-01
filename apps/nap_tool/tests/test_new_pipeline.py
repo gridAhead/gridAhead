@@ -88,6 +88,44 @@ def test_discover_download_and_force_version(tmp_path: Path) -> None:
         )
 
 
+def test_download_skips_older_documents_without_file(tmp_path: Path) -> None:
+    """Only the newest registered document per DSO is pending; older ones need --document."""
+    database = tmp_path / "nap_tool.sqlite"
+    run_id = create_download_run(database, "download")
+    for year in (2022, 2024):
+        store_candidates(
+            database,
+            [
+                Candidate(
+                    "vnb",
+                    "VNB",
+                    "vnbdigital",
+                    f"s-{year}",
+                    f"NAP_{year}.pdf",
+                    f"https://e.org/{year}",
+                )
+            ],
+        )
+    pending = documents_for_download(database, None, None, False)
+    assert [row["title"] for row in pending] == ["NAP_2024.pdf"]
+    record_download(database, tmp_path, pending[0], b"%PDF-2024", run_id)
+    with connect(database) as connection:
+        history_id = connection.execute(
+            "SELECT id FROM document WHERE title='NAP_2022.pdf'"
+        ).fetchone()[0]
+    assert documents_for_download(database, None, None, False) == []
+    assert documents_for_download(database, "vnb", None, False) == []
+    explicit = documents_for_download(database, None, str(history_id), False)
+    assert [row["id"] for row in explicit] == [history_id]
+
+    store_candidates(
+        database,
+        [Candidate("vnb", "VNB", "vnbdigital", "s-2026", "NAP_2026.pdf", "https://e.org/2026")],
+    )
+    pending = documents_for_download(database, None, None, False)
+    assert [row["title"] for row in pending] == ["NAP_2026.pdf"]
+
+
 def test_vnbdigital_rediscovery_after_url_change(tmp_path: Path) -> None:
     """Moving a file updates its URL without queueing the downloaded bytes again."""
     database = tmp_path / "nap_tool.sqlite"
@@ -150,44 +188,6 @@ def test_publication_status_tracks_source_without_downloading_again(tmp_path: Pa
     record_download(database, tmp_path, stored, b"%PDF-revised", run_id)
     [revised] = documents_for_download(database, None, None, True)
     assert revised["source_publication_status"] == "FINAL"
-
-
-def test_download_skips_older_documents_without_file(tmp_path: Path) -> None:
-    """Only the newest registered document per DSO is pending; older ones need --document."""
-    database = tmp_path / "nap_tool.sqlite"
-    run_id = create_download_run(database, "download")
-    for year in (2022, 2024):
-        store_candidates(
-            database,
-            [
-                Candidate(
-                    "vnb",
-                    "VNB",
-                    "vnbdigital",
-                    f"s-{year}",
-                    f"NAP_{year}.pdf",
-                    f"https://e.org/{year}",
-                )
-            ],
-        )
-    pending = documents_for_download(database, None, None, False)
-    assert [row["title"] for row in pending] == ["NAP_2024.pdf"]
-    record_download(database, tmp_path, pending[0], b"%PDF-2024", run_id)
-    with connect(database) as connection:
-        history_id = connection.execute(
-            "SELECT id FROM document WHERE title='NAP_2022.pdf'"
-        ).fetchone()[0]
-    assert documents_for_download(database, None, None, False) == []
-    assert documents_for_download(database, "vnb", None, False) == []
-    explicit = documents_for_download(database, None, str(history_id), False)
-    assert [row["id"] for row in explicit] == [history_id]
-
-    store_candidates(
-        database,
-        [Candidate("vnb", "VNB", "vnbdigital", "s-2026", "NAP_2026.pdf", "https://e.org/2026")],
-    )
-    pending = documents_for_download(database, None, None, False)
-    assert [row["title"] for row in pending] == ["NAP_2026.pdf"]
 
 
 def test_extraction_creates_new_version_without_deleting_review(tmp_path: Path) -> None:
