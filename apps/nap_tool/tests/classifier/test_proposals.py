@@ -2,7 +2,8 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-"""Location proposals: `nap-tool propose add` and their application in `classify` (ADR-0008)."""
+"""Location proposals: `nap-tool classify propose add` and their application in
+`classify run` (ADR-0008)."""
 
 import csv
 import json
@@ -58,6 +59,7 @@ def propose(*records: dict | str) -> list[dict]:
     result = CliRunner().invoke(
         app,
         [
+            "classify",
             "propose",
             "add",
             "--set-id",
@@ -161,8 +163,8 @@ def test_input_hash_covers_only_the_reading_package_source_fields(
 
 
 def classified(root: Path, *options: str) -> list[dict[str, str]]:
-    """Run `nap-tool classify` and read the published classified.csv."""
-    result = CliRunner().invoke(app, ["classify", "--scheme-id", "1", *options])
+    """Run `nap-tool classify run` and read the published classified.csv."""
+    result = CliRunner().invoke(app, ["classify", "run", "--scheme-id", "1", *options])
     assert result.exit_code in (0, 3, 4), result.output
     directory = published_directory(root / "classified/set_1", 1)
     with (directory / "classified.csv").open(encoding="utf-8", newline="") as stream:
@@ -303,9 +305,9 @@ def test_a_proposal_for_a_record_of_another_set_keeps_the_output_fresh(root):
 
 
 def rows(*options: str) -> list[dict]:
-    """Run `nap-tool propose rows` and return its JSON lines."""
+    """Run `nap-tool classify propose rows` and return its JSON lines."""
     result = CliRunner().invoke(
-        app, ["propose", "rows", "--set-id", "1", "--scheme-id", "1", *options]
+        app, ["classify", "propose", "rows", "--set-id", "1", "--scheme-id", "1", *options]
     )
     assert result.exit_code == 0, result.output
     return [json.loads(line) for line in result.stdout.splitlines()]
@@ -404,7 +406,9 @@ def test_rows_filters_by_dso_and_limits_the_count(repository, root):
 
 
 def test_rows_without_classification_output_fails_with_a_clear_error(root):
-    result = CliRunner().invoke(app, ["propose", "rows", "--set-id", "1", "--scheme-id", "1"])
+    result = CliRunner().invoke(
+        app, ["classify", "propose", "rows", "--set-id", "1", "--scheme-id", "1"]
+    )
     assert result.exit_code == 1
     assert "No classification output for set 1 and scheme 1; run classify first" in result.stderr
 

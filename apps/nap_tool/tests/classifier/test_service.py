@@ -70,7 +70,9 @@ def test_cli_exit_codes(repository, monkeypatch, tmp_path, status, code):
     path = tmp_path / "classify.yaml"
     path.write_text(yaml.safe_dump(config, allow_unicode=True), encoding="utf-8")
     monkeypatch.setenv("NAP_DATA_DIR", str(root))
-    result = CliRunner().invoke(app, ["classify", "--scheme-id", "1", "--config-path", str(path)])
+    result = CliRunner().invoke(
+        app, ["classify", "run", "--scheme-id", "1", "--config-path", str(path)]
+    )
     assert result.exit_code == code, result.output
     assert all((current_output(root) / file).is_file() for file in OUTPUT_FILES)
 
@@ -176,13 +178,17 @@ def test_invalid_configuration_produces_clear_cli_error(repository, monkeypatch,
     monkeypatch.setenv("NAP_DATA_DIR", str(root))
     path = tmp_path / "bad.yaml"
     path.write_text("round: [broken", encoding="utf-8")
-    result = CliRunner().invoke(app, ["classify", "--scheme-id", "1", "--config-path", str(path)])
+    result = CliRunner().invoke(
+        app, ["classify", "run", "--scheme-id", "1", "--config-path", str(path)]
+    )
     assert result.exit_code == 1
     assert "Invalid classification YAML" in result.output
     config = yaml.safe_load(Path("config/classify.yaml").read_text(encoding="utf-8"))
     config["locations"]["object_ref_pattern"] = "["
     path.write_text(yaml.safe_dump(config, allow_unicode=True), encoding="utf-8")
-    result = CliRunner().invoke(app, ["classify", "--scheme-id", "1", "--config-path", str(path)])
+    result = CliRunner().invoke(
+        app, ["classify", "run", "--scheme-id", "1", "--config-path", str(path)]
+    )
     assert result.exit_code == 1
     assert "Invalid classification regex" in result.output
 

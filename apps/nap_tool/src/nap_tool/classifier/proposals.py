@@ -82,7 +82,7 @@ class ProposedLocation(BaseModel):
 
 
 class ProposalLine(BaseModel):
-    """One proposal line as read by `nap-tool propose add`."""
+    """One proposal line as read by `nap-tool classify propose add`."""
 
     model_config = ConfigDict(extra="forbid")
     row_id: Text

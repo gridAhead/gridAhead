@@ -14,6 +14,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Cloudflare Wrangler configuration for deploying the website.
 - This changelog.
 - `nap-tool discover` and `download` handle VNBdigital's XLSX measure lists and compact sheets next to the PDF report; `nap-tool extract --tool xlsx` reads them, types measure tables as `Maßnahmentabelle (XLSX-Vorlage)`, cleans them and marks the compact sheet. `DB_VERSION` 24 -> 25 adds `document.source_type`; run `nap-tool upgrade` ([#31](https://github.com/gridAhead/gridAhead/issues/31)).
+- `gazetteer` module (`modules/gazetteer`): `gazetteer setup` downloads GN250, VG250, OSM, MaStR and BNetzA DSO areas into `$NAP_DATA_DIR/gazetteer` and builds a local gazetteer; `gazetteer match` fuzzy-matches place names per DSO ([#25](https://github.com/gridAhead/gridAhead/issues/25)).
+- Location proposals for measures the classification rules cannot locate: `nap-tool classify propose rows` selects them, `propose add` stores proposals and `classify` applies them; `propose review export`/`import` round-trips conflicts and an audit sample through a CSV. The `nap-locate-measures` skill drives the lookup. `DB_VERSION` 25 -> 26 adds the proposal tables; run `nap-tool upgrade` ([#24](https://github.com/gridAhead/gridAhead/issues/24)).
 
 ### Changed
 

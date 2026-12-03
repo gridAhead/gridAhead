@@ -29,11 +29,14 @@ from .service import (
     source_records,
 )
 
+classify_app = typer.Typer(help="Semantic classification and its location proposals.")
 propose_app = typer.Typer(help="Location proposals for classification (ADR-0008).")
 review_app = typer.Typer(help="Human review of proposals through a CSV round trip.")
+classify_app.add_typer(propose_app, name="propose")
 propose_app.add_typer(review_app, name="review")
 
 
+@classify_app.command(name="run")
 def classify_command(
     scheme_id: int = typer.Option(..., min=1, help="Harmonization scheme to classify"),
     set_id: int | None = typer.Option(
@@ -41,6 +44,7 @@ def classify_command(
     ),
     config_path: Path = typer.Option(CONFIG_PATH, help="Classification YAML"),
 ) -> None:
+    """Classify a harmonized set into a new classification output."""
     try:
         root = data_dir()
         result = run(root, scheme_id, config_path=config_path, set_id=set_id)

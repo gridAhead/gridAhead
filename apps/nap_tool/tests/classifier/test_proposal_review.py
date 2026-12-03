@@ -2,7 +2,8 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-"""Proposal review: `nap-tool propose review export/import` and its effect on `classify`."""
+"""Proposal review: `nap-tool classify propose review export/import` and its effect
+on `classify run`."""
 
 import csv
 import json
@@ -35,11 +36,11 @@ def root(repository, monkeypatch) -> Path:
 
 
 def export(root: Path) -> list[dict[str, str]]:
-    """Run `nap-tool propose review export` and read the written CSV."""
+    """Run `nap-tool classify propose review export` and read the written CSV."""
     path = root / "review.csv"
     result = CliRunner().invoke(
         app,
-        ["propose", "review", "export", str(path), "--set-id", "1", "--scheme-id", "1"],
+        ["classify", "propose", "review", "export", str(path), "--set-id", "1", "--scheme-id", "1"],
     )
     assert result.exit_code == 0, result.output
     with path.open(encoding="utf-8-sig", newline="") as stream:
@@ -124,7 +125,7 @@ def review(root: Path, rows: list[dict[str, str]], **decisions: str):
         writer.writerows(
             {**row, "decision": decisions.get(f"p{row['proposal_id']}", "")} for row in rows
         )
-    return CliRunner().invoke(app, ["propose", "review", "import", str(path)])
+    return CliRunner().invoke(app, ["classify", "propose", "review", "import", str(path)])
 
 
 def stored(root: Path) -> list[dict]:

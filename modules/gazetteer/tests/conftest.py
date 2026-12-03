@@ -2,102 +2,168 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-"""Tiny gazetteer inputs: two overlapping DSO areas with different grid levels.
+"""Tiny source files, laid out as `gazetteer setup` leaves them after its downloads.
 
-DSO 1 serves HV on the square (0, 0)-(10, 10) and MV on (0, 0)-(5, 5).
-DSO 2 serves MV on (5, 0)-(15, 10), overlapping DSO 1's HV area.
+Three municipalities side by side (EPSG:25832, 10 km squares): A (08000001), B (08000002)
+and C (08000003), all in district "Kreis Eins". DSO 1 (bnr 10000001) has a small area
+inside A, DSO 2 (bnr 10000002) one inside C, each covering 4 % of it. Every entry lies
+in A or C but outside the DSO areas themselves, so it reaches its DSO only through its
+municipality.
 """
 
+import io
 import json
+import sqlite3
+import struct
+import zipfile
+from contextlib import closing
 
-import gazetteer_build
 import pytest
+import shapely
+from pyproj import Transformer
+from shapely.geometry import box
 
 DSO_1 = "SNB900000000001"
 DSO_2 = "SNB900000000002"
-
-
-def square(x0: float, y0: float, x1: float, y1: float) -> dict:
-    return {"type": "Polygon", "coordinates": [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]]}
-
-
-def point(x: float, y: float) -> dict:
-    return {"type": "Point", "coordinates": [x, y]}
-
-
-def collection(features: list[tuple[dict, dict]], snapshot_date: str) -> dict:
-    return {
-        "type": "FeatureCollection",
-        "snapshot_date": snapshot_date,
-        "features": [
-            {"type": "Feature", "geometry": geometry, "properties": properties}
-            for geometry, properties in features
-        ],
-    }
-
-
-PLACES = [
-    (point(2, 2), {"name": "Albbruck", "place": "town", "osm": "node/1"}),
-    (point(3, 3), {"name": "Großweiler", "place": "village", "osm": "node/2"}),
-    (point(7, 2), {"name": "Dogern", "place": "village", "osm": "node/3"}),
-    (point(12, 2), {"name": "Fernau", "place": "hamlet", "osm": "node/4"}),
-    # Enough similar names inside DSO 1's MV area to exceed the default candidate count.
-    *[
-        (point(1, 1 + index * 0.5), {"name": f"Weiler {index}", "place": "hamlet"})
-        for index in range(6)
-    ],
+X0, Y0 = 500_000, 5_500_000
+MUNICIPALITIES = {
+    "08000001": ("Gemeinde A", box(X0, Y0, X0 + 10_000, Y0 + 10_000)),
+    "08000002": ("Gemeinde B", box(X0 + 10_000, Y0, X0 + 20_000, Y0 + 10_000)),
+    "08000003": ("Gemeinde C", box(X0 + 20_000, Y0, X0 + 30_000, Y0 + 10_000)),
+}
+DSO_AREAS = [
+    (10000001, "Netze Eins", box(X0 + 1_000, Y0 + 1_000, X0 + 3_000, Y0 + 3_000)),
+    (10000002, "Netze Zwei", box(X0 + 21_000, Y0 + 1_000, X0 + 23_000, Y0 + 3_000)),
+    (10000099, "Netze ohne MaStR", box(X0 + 11_000, Y0 + 1_000, X0 + 13_000, Y0 + 3_000)),
 ]
+TO_WGS84 = Transformer.from_crs(25832, 4326, always_xy=True)
+TO_LAEA = Transformer.from_crs(25832, 3035, always_xy=True)
 
-STATIONS = [
-    (
-        point(2.5, 2.5),
-        {
-            "name": "Albbruck",
-            "alt_name": "Albbruck Süd;Albbruck 1",
-            "old_name": "Kiesenbach",
+
+def gpkg_blob(geometry, srs_id: int) -> bytes:
+    """GeoPackage geometry: header without envelope, then WKB."""
+    return b"GP\x00\x01" + struct.pack("<i", srs_id) + shapely.to_wkb(geometry)
+
+
+def write_layer(path, table: str, columns: str, rows: list[tuple], srs_id: int) -> None:
+    with closing(sqlite3.connect(path)) as connection, connection:
+        connection.execute(
+            "CREATE TABLE IF NOT EXISTS gpkg_contents (table_name TEXT, data_type TEXT)"
+        )
+        connection.execute("INSERT INTO gpkg_contents VALUES (?, 'features')", (table,))
+        connection.execute(f"CREATE TABLE {table} (fid INTEGER PRIMARY KEY, geom BLOB, {columns})")
+        placeholders = ", ".join("?" * (len(rows[0]))) if rows else ""
+        connection.executemany(
+            f"INSERT INTO {table} VALUES (NULL, {placeholders})",
+            [(gpkg_blob(row[0], srs_id), *row[1:]) for row in rows],
+        )
+
+
+def lat_lon(x: float, y: float) -> dict:
+    lon, lat = TO_WGS84.transform(x, y)
+    return {"lat": lat, "lon": lon}
+
+
+OSM_ELEMENTS = [
+    {
+        "type": "way",
+        "id": 11,
+        "center": lat_lon(X0 + 5_000, Y0 + 5_000),
+        "tags": {
+            "power": "substation",
+            "name": "Umspannwerk Hochfeld",
+            "alt_name": "Hochfeld Süd;Hochfeld 1",
             "operator": "Netze Eins",
             "voltage": "110000;20000",
-            "osm": "way/11",
         },
-    ),
-    (
-        square(4, 8, 4.5, 8.5),
-        {"name": "Umspannwerk Hochfeld", "operator": "Netze Eins", "voltage": "110000"},
-    ),
+    },
+    {
+        "type": "relation",
+        "id": 12,
+        "center": lat_lon(X0 + 6_000, Y0 + 6_000),
+        "tags": {"power": "plant", "name": "Windpark Dogern", "operator": "Wind AG"},
+    },
+    {
+        "type": "node",
+        "id": 13,
+        **lat_lon(X0 + 25_000, Y0 + 5_000),
+        "tags": {"place": "hamlet", "name": "Fernau"},
+    },
+    # Outside every municipality (offshore): dropped.
+    {
+        "type": "node",
+        "id": 14,
+        **lat_lon(X0 - 50_000, Y0),
+        "tags": {"place": "hamlet", "name": "Fernau"},
+    },
 ]
-
-DSO_AREAS = [
-    (square(0, 0, 10, 10), {"dso_mastr_nr": DSO_1, "grid_level": "HV"}),
-    (square(0, 0, 5, 5), {"dso_mastr_nr": DSO_1, "grid_level": "MV"}),
-    (square(5, 0, 15, 10), {"dso_mastr_nr": DSO_2, "grid_level": "MV"}),
+GN250_ROWS = [
+    ("DEBKGGND00000001", "AX_Ortslage", "Albbruck", "", X0 + 4_000, Y0 + 4_000),
+    ("DEBKGGND00000002", "AX_Gemeinde", "Waren (Müritz)", "", X0 + 7_000, Y0 + 3_000),
+    ("DEBKGGND00000003", "AX_Ortslage", "Großweiler", "Wjelka Wjas", X0 + 4_000, Y0 + 8_000),
+    ("DEBKGGND00000004", "AX_Gewaesser", "Albbruck", "", X0 + 4_000, Y0 + 4_000),
 ]
-
-
-def write_inputs(directory, places=PLACES, stations=STATIONS, dso_areas=DSO_AREAS) -> list[str]:
-    """Write the input files and return the matching gazetteer-build arguments."""
-    arguments = []
-    for option, features, date in [
-        ("--places", places, "2026-11-01"),
-        ("--stations", stations, "2026-11-02"),
-        ("--dso-areas", dso_areas, "2026-10-01"),
-    ]:
-        path = directory / f"{option.removeprefix('--')}.geojson"
-        path.write_text(json.dumps(collection(features, date)), encoding="utf-8")
-        arguments += [option, str(path)]
-    return arguments
 
 
 @pytest.fixture
 def data_dir(tmp_path, monkeypatch):
-    """A temporary NAP_DATA_DIR."""
+    """A temporary NAP_DATA_DIR whose gazetteer folder holds every source file."""
     root = tmp_path / "nap_data"
-    root.mkdir()
+    folder = root / "gazetteer"
+    folder.mkdir(parents=True)
     monkeypatch.setenv("NAP_DATA_DIR", str(root))
+
+    write_layer(
+        folder / "dso_areas_bnetza_2026-11-04.gpkg",
+        "dso_areas_bnetza",
+        "bnr INTEGER, name TEXT",
+        [
+            (shapely.transform(area, TO_LAEA.transform, interleaved=False), bnr, name)
+            for bnr, name, area in DSO_AREAS
+        ],
+        3035,
+    )
+    vg250 = folder / "vg250.gpkg"
+    write_layer(
+        vg250,
+        "vg250_gem",
+        "AGS TEXT, GEN TEXT, GF INTEGER",
+        [(geometry, ags, name, 4) for ags, (name, geometry) in MUNICIPALITIES.items()],
+        25832,
+    )
+    write_layer(
+        vg250,
+        "vg250_krs",
+        "AGS TEXT, GEN TEXT, GF INTEGER",
+        [(box(X0, Y0, X0 + 30_000, Y0 + 10_000), "08000", "Kreis Eins", 4)],
+        25832,
+    )
+    csv_text = "﻿NNID;OBA;NAME;NAME2;RECHTS;HOCH\n" + "".join(
+        ";".join(map(str, row)) + "\n" for row in GN250_ROWS
+    )
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("gn250/GN250.csv", csv_text.encode("utf-8"))
+    (folder / "gn250.csv.zip").write_bytes(buffer.getvalue())
+    (folder / "osm.json").write_text(
+        json.dumps(
+            {"osm3s": {"timestamp_osm_base": "2026-12-01T10:00:00Z"}, "elements": OSM_ELEMENTS}
+        ),
+        encoding="utf-8",
+    )
+    (folder / "mastr_dso.csv").write_text(
+        f"mastr_nr,bnr,name\n{DSO_1},10000001,Netze Eins\n{DSO_2},10000002,Netze Zwei\n",
+        encoding="utf-8",
+    )
+    (folder / "sources.json").write_text(
+        json.dumps(
+            {
+                "gn250": "14.04.2026",
+                "vg250": "01.01.2026",
+                "osm": "2026-12-01T10:00:00Z",
+                "mastr": "20261203",
+            }
+        ),
+        encoding="utf-8",
+    )
     return root
-
-
-@pytest.fixture
-def built(tmp_path, data_dir):
-    """A NAP_DATA_DIR with a gazetteer built from the tiny inputs."""
-    gazetteer_build.main(write_inputs(tmp_path))
-    return data_dir

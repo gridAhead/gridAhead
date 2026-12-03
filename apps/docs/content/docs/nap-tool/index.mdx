@@ -59,8 +59,8 @@ uv run nap-tool extract --tool xlsx
 uv run nap-tool extract --tool docling
 uv run nap-tool extract --tool llmPDF
 uv run nap-tool ui            # review tables in the browser
-uv run nap-tool propose rows --set-id 1 --scheme-id 7 --limit 20
-uv run nap-tool propose add --set-id 1 --scheme-id 7 --model <model> --skill-version <v> < proposals.jsonl
+uv run nap-tool classify propose rows --set-id 1 --scheme-id 7 --limit 20
+uv run nap-tool classify propose add --set-id 1 --scheme-id 7 --model <model> --skill-version <v> < proposals.jsonl
 ```
 
 ## Folder layout
@@ -96,7 +96,7 @@ src/nap_tool/
       xlsx_tool.py          # reads XLSX workbooks, one table per data sheet
       llamaparse_tool.py    # adapter for the paid LlamaParse tier; not wired into `extract`
   cleaning.py, harmonize.py # cleaning and harmonization logic used by the UI
-  classifier/               # `classify` and `propose` subcommands and rules
+  classifier/               # `classify` command group (`run`, `propose`) and rules
   database/                 # schema, repository, `upgrade`, `migrate`
   ui/                       # `ui` subcommand: FastAPI server and review frontend
 ```
@@ -384,7 +384,7 @@ purpose, since there are only ever a handful of them.
 ## Classify grid measures
 
 After generating and activating a grid-measure harmonization scheme, run
-`uv run nap-tool classify` or click **Run classification** on the harmonized
+`uv run nap-tool classify run` or click **Run classification** on the harmonized
 results page. Classification adds semantic fields without changing source data,
 and saves quality reports and unmapped values alongside the classified CSV.
 See [classification usage and configuration](/docs/nap-tool/classification).
@@ -424,10 +424,38 @@ decides whether they take effect (ADR-0002, ADR-0008). Proposals live in the tab
 of the record's source text, independent of any set. History is never deleted.
 
 ```bash
-uv run nap-tool propose rows --set-id 1 --scheme-id 7 [--dso <MaStR number>] [--limit 20]
-uv run nap-tool propose add --set-id 1 --scheme-id 7 \
+uv run nap-tool classify propose rows --set-id 1 --scheme-id 7 [--dso <MaStR number>] [--limit 20]
+uv run nap-tool classify propose add --set-id 1 --scheme-id 7 \
   --model claude-opus-5-5 --skill-version 0.1 < proposals.jsonl
 ```
+
+To check names, Claude looks them up in the **gazetteer** (`modules/gazetteer`): the place,
+station and plant names in the municipalities a DSO serves. Its sources are licensed
+(ADR-0007), so every machine builds it locally into `$NAP_DATA_DIR/gazetteer/`, which is
+git-ignored in nap_data:
+
+```bash
+# Once: place the BNetzA DSO areas (dso_areas_*.gpkg) in $NAP_DATA_DIR/gazetteer/.
+uv run --project modules/gazetteer gazetteer setup [--refresh]
+uv run --project modules/gazetteer gazetteer match --dso <MaStR number> "UW Albbruck" Dogern
+```
+
+`setup` downloads what is missing (`--refresh`: everything) and rebuilds
+`gazetteer.sqlite`:
+
+- BKG GN250: places.
+- BKG VG250: municipalities and districts.
+- OSM via Overpass: places, substations and plants.
+- MaStR: only the market actor files of the Gesamtdatenexport, read by HTTP range
+  requests. They give each DSO area's BNetzA Betriebsnummer its MaStR number.
+
+An entry belongs to every DSO whose area covers at least 1 % of the entry's municipality.
+`match` prints one JSON line per name with ranked candidates. Each candidate carries:
+
+- `kind`: `place`, `station` or `plant`
+- `source`: `gn250` or `osm`
+- `ref`: OSM id or GN250 NNID
+- `municipality` and `district`
 
 `propose rows` reads the current classification output of the set and scheme (run
 `classify` first) and prints one JSON line per measure that needs location help:
@@ -485,8 +513,8 @@ case normalization confirms it: it is no conflict and changes nothing.
 A human reviews proposals through a CSV round trip, then runs `classify` again:
 
 ```bash
-uv run nap-tool propose review export review.csv --set-id 1 --scheme-id 7
-uv run nap-tool propose review import review.csv
+uv run nap-tool classify propose review export review.csv --set-id 1 --scheme-id 7
+uv run nap-tool classify propose review import review.csv
 ```
 
 - `export` writes every conflicting proposal (`reason` `conflict`) and an audit sample

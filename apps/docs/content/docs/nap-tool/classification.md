@@ -15,7 +15,7 @@ SPDX-FileCopyrightText: 2026 Chenyan Ye <https://github.com/yechenyan> © Reiner
 SPDX-License-Identifier: Apache-2.0
 -->
 
-`uv run nap-tool classify --scheme-id <id> [--set-id <id>]` (or **Run classification** in
+`uv run nap-tool classify run --scheme-id <id> [--set-id <id>]` (or **Run classification** in
 the UI) reads the harmonized table of a grid-measure set and writes a new generation
 `$NAP_DATA_DIR/classified/set_<set>/.versions/scheme_<scheme>_<uuid>/`. The generation
 named in `classified/set_<set>/scheme_<scheme>.current` is the current output

@@ -178,21 +178,31 @@ _Avoid_: spot check, gold sample (for the sample itself)
 ## Reference data
 
 **DSO area**:
-The territory a DSO serves at one grid level.
+The territory a DSO serves, without distinction of grid level.
 _Source term_: Netzgebiet
 _Avoid_: service area, DSO polygon, grid area
 
 **Gazetteer**:
-The lookup of all place and station names inside each DSO area.
+The lookup of all place, station and plant names in the municipalities each DSO area overlaps.
 _Avoid_: candidate table, name index
 
 **Place**:
-A named settlement or part of one: city, town, village, suburb, hamlet, locality.
-_Avoid_: location (for this narrower sense), municipality
+A named municipality, settlement or part of one: city, town, village, suburb, hamlet, locality.
+_Source term_: Gemeinde, Ortslage
+_Avoid_: location (for this narrower sense)
+
+**Municipality**:
+The smallest administrative unit; it ties gazetteer entries to the DSO areas that overlap it.
+_Source term_: Gemeinde
+_Avoid_: commune, town (for the unit)
 
 **Station**:
 A named substation, switching station or local substation in the grid.
 _Avoid_: plant, site
+
+**Plant**:
+A named power plant, e.g. a wind farm, solar park or thermal power station.
+_Avoid_: station, generator
 
 **Candidate**:
 One gazetteer entry returned as a possible spelling or identity of a queried name.

@@ -8,7 +8,7 @@
 
 import typer
 
-from nap_tool.classifier.commands import classify_command, propose_app
+from nap_tool.classifier.commands import classify_app
 from nap_tool.database.migrate import migrate
 from nap_tool.database.upgrade import upgrade
 from nap_tool.downloader.commands import discover, download, sync_identifiers
@@ -22,8 +22,7 @@ app.command(name="download")(download)
 app.command(name="extract")(extract)
 app.command(name="migrate")(migrate)
 app.command(name="upgrade")(upgrade)
-app.command(name="classify")(classify_command)
-app.add_typer(propose_app, name="propose")
+app.add_typer(classify_app, name="classify")
 
 
 app.command(name="ui")(ui)
