@@ -52,7 +52,7 @@ export const messages: Record<string, string> = {
   "Candidate": "Kandidat",
   "Proposal": "Vorschlag",
   "Source text": "Quelltext",
-  "Stage 1": "Stufe 1",
+  "Current": "Aktuell",
   "Location column": "Ortsspalte",
   "No matching proposals.": "Keine passenden Vorschläge.",
   "Corrected names, separated by ;": "Korrigierte Namen, getrennt durch ;",

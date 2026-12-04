@@ -310,12 +310,12 @@ def test_a_newer_proposal_for_an_accepted_column_is_a_conflict_even_if_stage_1_i
 
 
 def overview(root: Path) -> list[dict]:
-    """Classify, then list the proposals of set 1 and scheme 1 as the UI tab shows them."""
+    """Classify, then list the stored proposals of set 1 and scheme 1 as the UI tab shows them."""
     classified(root)
     return proposal_overview(root, 1, 1)
 
 
-def test_overview_lists_each_proposal_with_its_state_against_stage_1(root):
+def test_overview_lists_each_stored_proposal_with_the_current_output_value(root):
     propose({"row_id": "1-2", "locations": [END, VIA]})
     end, via = overview(root)
     assert end == {
@@ -337,15 +337,16 @@ def test_overview_lists_each_proposal_with_its_state_against_stage_1(root):
                 "candidate": None,
             }
         ],
-        "state": "conflict",
+        "state": "proposed",
         "created_at": end["created_at"],
     }
     assert end["dso_slug"] and end["created_at"]
+    # The gap fill is already applied in the output, so its current value is the proposal.
     assert (via["proposal_id"], via["column"], via["stage1"], via["state"]) == (
         2,
         "via",
-        "",
-        "auto-accepted",
+        "Laufenburg",
+        "proposed",
     )
 
 
@@ -358,7 +359,7 @@ def test_overview_shows_reviewed_superseded_and_stale_proposals(repository, root
     assert [(entry["proposal_id"], entry["state"]) for entry in overview(root)] == [
         (4, "rejected"),
         (3, "accepted"),
-        (2, "auto-accepted"),
+        (2, "proposed"),
         (1, "superseded"),
     ]
     set_source(repository, measure_description="Kabelneubau zum UW")

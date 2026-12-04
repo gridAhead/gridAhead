@@ -40,7 +40,6 @@ from .proposals import (
     column_groups,
     input_sha256,
     pick_proposals,
-    proposed_columns,
     quote_error,
     row_id,
 )
@@ -189,7 +188,22 @@ def inputs(
     config_path: Path = CONFIG_PATH,
     *,
     set_id: int | None = None,
+    with_compact_sheets: bool = True,
 ) -> dict:
+    """Gather what classifying a set needs and the fingerprint of those inputs.
+
+    Args:
+        root: Data repository root.
+        scheme_id: Harmonization scheme.
+        config_path: Classification YAML.
+        set_id: Set to classify; defaults to the scheme's initial set.
+        with_compact_sheets: Parse the compact sheets. Without them (`{}`) the
+            fingerprint is None; only `run` and `output_status` need either.
+
+    Returns:
+        Scheme, set id, harmonized path, fields, DSO identifiers, compact sheets,
+        config, proposals and fingerprint.
+    """
     root = root.resolve()
     with database(root) as connection:
         if scheme_id is None:
@@ -227,7 +241,10 @@ def inputs(
                 (scheme["id"],),
             )
         ]
-        compact_sheets = _compact_sheets(connection, root, config_path)
+        # ponytail: parsing every DSO's XLSX takes seconds; skipped where unused.
+        compact_sheets = (
+            _compact_sheets(connection, root, config_path) if with_compact_sheets else {}
+        )
         identifiers = {
             row["slug"]: {key: row[key] or "" for key in ["name", "mastr_nr", "bdew_code"]}
             for row in connection.execute("SELECT * FROM dso ORDER BY slug")
@@ -274,6 +291,8 @@ def inputs(
             }
         )
     ).hexdigest()
+    if not with_compact_sheets:
+        fingerprint = None  # it would not cover the compact sheets
     return dict(
         scheme=dict(scheme),
         set_id=set_id,
@@ -536,7 +555,7 @@ def source_records(root: Path, scheme_id: int, set_id: int) -> dict[str, dict[st
     Raises:
         ValueError: If the harmonized table is missing, stale or malformed.
     """
-    state = inputs(root, scheme_id, set_id=set_id)
+    state = inputs(root, scheme_id, set_id=set_id, with_compact_sheets=False)
     rows, _, mapping = load_rows(state)
     return {row_id(record): record for record in with_field_keys(rows, mapping)}
 
@@ -639,6 +658,20 @@ def add_proposals(
     return report
 
 
+def _stage1_of_proposed_dsos(
+    state: dict, rows: list[dict[str, str]], mapping: dict[str, str]
+) -> ClassificationResult:
+    """Classify by the stage-1 rules alone the rows of the DSOs that have proposals.
+
+    Proposals are judged against the rule results. Stage 1 links rows only within a DSO
+    (unusual high voltages, duplicates), so classifying a DSO's rows on their own gives
+    the same results as classifying the whole set, in a fraction of the time.
+    """
+    dsos = {row.get("dso_slug", "") for row in rows if row_id(row) in state["proposals"]}
+    rows = [row for row in rows if row.get("dso_slug", "") in dsos]
+    return classify(rows, state["config"], state["identifiers"], field_mapping=mapping)
+
+
 def review_rows(
     root: Path, scheme_id: int, set_id: int, config_path: Path = CONFIG_PATH
 ) -> list[dict[str, str]]:
@@ -657,10 +690,9 @@ def review_rows(
     Raises:
         ValueError: If the harmonized table is missing, stale or malformed.
     """
-    state = inputs(root, scheme_id, config_path, set_id=set_id)
+    state = inputs(root, scheme_id, config_path, set_id=set_id, with_compact_sheets=False)
     rows, _, mapping = load_rows(state)
-    # Stage 1 alone, so proposals are judged against the rule results.
-    result = classify(rows, state["config"], state["identifiers"], field_mapping=mapping)
+    result = _stage1_of_proposed_dsos(state, rows, mapping)
     review, auto = [], []
     for out, record in zip(result.rows, with_field_keys(result.rows, mapping)):
         flags = set(out["inferred_flags"].split(LIST_SEPARATOR))
@@ -698,66 +730,68 @@ def _review_row(record: dict[str, str], proposal: dict, reason: str) -> dict:
     )
 
 
-def proposal_overview(
-    root: Path, scheme_id: int, set_id: int, config_path: Path = CONFIG_PATH
-) -> list[dict]:
-    """List the proposals of a set's records with their state, as the UI review tab shows them.
+def proposal_overview(root: Path, scheme_id: int, set_id: int) -> list[dict]:
+    """List the stored proposals of a set's records, as the UI review tab shows them.
 
-    States: `stale` (source text changed), `accepted` and `rejected` (reviewed), `conflict`
-    and `auto-accepted` (as `classify` treats them) and `superseded` (a newer proposal of
-    the column exists). Proposals that only repeat stage 1 are left out.
+    Nothing is classified: everything shown comes from the database and the stored
+    classification output. States: `stale` (source text in the output differs from the
+    one proposed for), `superseded` (a newer non-stale proposal of the column exists),
+    else the stored status (`proposed`, `accepted`, `rejected`).
 
     Args:
         root: Data repository root.
         scheme_id: Harmonization scheme.
         set_id: Grid-measure set.
-        config_path: Classification YAML, as given to `classify`.
 
     Returns:
         One entry per proposal, by DSO, row id, column and state.
 
     Raises:
-        ValueError: If the set and scheme have no classification output, or the harmonized
-            table is missing, stale or malformed.
+        ValueError: If the set and scheme have no classification output.
     """
-    if not _pointer(root / "classified" / f"set_{set_id}", scheme_id).is_file():
-        raise ValueError("Run classification first")
-    state = inputs(root, scheme_id, config_path, set_id=set_id)
-    rows, _, mapping = load_rows(state)
-    # Stage 1 alone, so proposals are judged against the rule results, as in review_rows.
-    result = classify(rows, state["config"], state["identifiers"], field_mapping=mapping)
+    try:
+        directory, _ = saved_output(root, scheme_id, set_id=set_id)
+    except FileNotFoundError as error:
+        raise ValueError("Run classification first") from error
+    with database(root) as connection:
+        stored = load_proposals(connection)
+        titles = connection.execute(
+            "SELECT field_key, title FROM harmonize_field WHERE scheme_id=? AND field_key<>''",
+            (scheme_id,),
+        ).fetchall()
+    with (directory / "classified.csv").open(encoding="utf-8", newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    # The output keeps the harmonized headers; the proposals hash the stable field keys.
+    mapping = {key: title for key, title in titles if rows and title in rows[0]}
+    classified = {row["row_id"]: row for row in with_field_keys(rows, mapping)}
     entries = []
-    for out, record in zip(result.rows, with_field_keys(result.rows, mapping)):
-        proposals = state["proposals"].get(out["row_id"], [])
-        flags = set(out["inferred_flags"].split(LIST_SEPARATOR))
-        picked, conflicts = pick_proposals(record, out, flags, proposals)
-        digest = input_sha256(record)
-        own = out["inferred_record_type"] == "measure" and "refers_to_other_measure" not in flags
+    for rid, proposals in stored.items():
+        row = classified.get(rid)
+        if row is None:
+            continue  # ponytail: record of another set, or gone; nothing to show
+        digest = input_sha256(row)
+        newest: dict[str, int] = {}
+        for proposal in proposals:  # oldest first, so the last one per column wins
+            if proposal["input_sha256"] == digest:
+                newest[ROLE_COLUMNS[proposal["locations"][0]["role"]]] = proposal["id"]
         for proposal in proposals:
             column = ROLE_COLUMNS[proposal["locations"][0]["role"]]
             if proposal["input_sha256"] != digest:
                 status = "stale"
-            elif proposal["status"] != "proposed":
-                status = proposal["status"]
-            elif proposal in conflicts:
-                status = "conflict"
-            elif proposal in picked:
-                status = "auto-accepted"
-            elif own and proposed_columns(out, proposal):
+            elif newest[column] != proposal["id"] and proposal["status"] == "proposed":
                 status = "superseded"
             else:
-                # ponytail: repeats stage 1 or the record is no measure: nothing to review
-                continue
+                status = proposal["status"]
             entries.append(
                 dict(
                     proposal_id=proposal["id"],
-                    row_id=out["row_id"],
-                    dso_slug=record.get("dso_slug", ""),
-                    asset_type=out["inferred_asset_type"],
-                    measure_type=out["inferred_measure_type"],
-                    **{field: record.get(field, "") for field in SOURCE_FIELDS},
+                    row_id=rid,
+                    dso_slug=row.get("dso_slug", ""),
+                    asset_type=row["inferred_asset_type"],
+                    measure_type=row["inferred_measure_type"],
+                    **{field: row.get(field, "") for field in SOURCE_FIELDS},
                     column=column.removeprefix("inferred_location_"),
-                    stage1=out[column],
+                    stage1=row[column],
                     locations=[
                         {key: location[key] for key in ("name", "kind", "quote", "candidate")}
                         for location in proposal["locations"]
@@ -938,7 +972,7 @@ def proposal_rows(
         raise ValueError(
             f"No classification output for set {set_id} and scheme {scheme_id}; run classify first"
         )
-    state = inputs(root, scheme_id, set_id=set_id)
+    state = inputs(root, scheme_id, set_id=set_id, with_compact_sheets=False)
     rows, _, mapping = load_rows(state)
     records = {row_id(record): record for record in with_field_keys(rows, mapping)}
     directory, _ = saved_output(root, scheme_id, set_id=set_id)

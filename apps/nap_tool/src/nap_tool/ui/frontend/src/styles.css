@@ -843,4 +843,4 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .proposal-table td { white-space: normal; vertical-align: top; }
 .proposal-table mark { background: #fde68a; }
 .proposal-actions, .proposal-correction { display: flex; flex-wrap: wrap; gap: 4px; }
-.proposal-conflict { color: #b45309; font-weight: 650; }
+.proposal-proposed { color: #b45309; font-weight: 650; }

@@ -13,7 +13,7 @@ type Entry = {
 }
 type Page = { rows: Entry[]; total_rows: number; page_size: number; options: Record<string, string[]> }
 
-const STATES = ['conflict', 'auto-accepted', 'accepted', 'rejected', 'superseded', 'stale']
+const STATES = ['proposed', 'accepted', 'rejected', 'superseded', 'stale']
 const SOURCE_FIELDS = ['measure_name', 'measure_description', 'upstream_grid_node'] as const
 
 /** Mark each quote in a source text, matching case and whitespace loosely as the proposal check does. */
@@ -32,7 +32,7 @@ function candidateLink(candidate: string | null) {
 
 /** The "LLM proposals" tab: lists the proposals of the selected set and scheme and stores decisions one by one. */
 export function ProposalReview({ schemeId, setId, onDecided, onView }: { schemeId: number; setId: number; onDecided: () => void; onView: (rowId: string) => void }) {
-  const [states, setStates] = useState(['conflict', 'auto-accepted'])
+  const [states, setStates] = useState(['proposed'])
   const [filters, setFilters] = useState<Record<string, string>>({})
   const [page, setPage] = useState(1)
   const [data, setData] = useState<Page | null>(null)
@@ -82,11 +82,11 @@ export function ProposalReview({ schemeId, setId, onDecided, onView }: { schemeI
     {error && <p className="harmonize-feedback error" role="alert">{t(error)}</p>}
     {data ? <>
       <div className="harmonize-result-table-wrap"><table className="harmonize-result-table proposal-table">
-        <thead><tr>{[t("DSO"), t("Row"), t("Source text"), t("Column"), t("Stage 1"), t("Proposal"), t("Candidate"), t("State"), t("Created"), t("Decision"), t("Details")].map(label => <th key={label}>{label}</th>)}</tr></thead>
+        <thead><tr>{[t("DSO"), t("Row"), t("Source text"), t("Column"), t("Current"), t("Proposal"), t("Candidate"), t("State"), t("Created"), t("Decision"), t("Details")].map(label => <th key={label}>{label}</th>)}</tr></thead>
         <tbody>{data.rows.map(entry => {
           const quotes = entry.locations.map(location => location.quote)
           const open = !['superseded', 'stale'].includes(entry.state)
-          const verdict = entry.state === 'conflict' || entry.state === 'auto-accepted'
+          const verdict = entry.state === 'proposed'
           return <tr key={entry.proposal_id}>
             <td>{entry.dso_slug}</td><td>{entry.row_id}</td>
             <td>{SOURCE_FIELDS.filter(field => entry[field]).map(field => <div key={field}><small>{field}: </small>{highlight(entry[field], quotes)}</div>)}</td>

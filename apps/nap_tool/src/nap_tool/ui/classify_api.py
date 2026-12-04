@@ -29,7 +29,7 @@ from nap_tool.classifier.service import (
     selected_set,
 )
 
-DEFAULT_STATES = ["conflict", "auto-accepted"]
+DEFAULT_STATES = ["proposed"]
 
 
 class Decision(BaseModel):

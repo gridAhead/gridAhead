@@ -32,6 +32,7 @@ from .rules import (
     object_refs,
     record_type,
     valid_date,
+    vocabulary_lookups,
     voltage_values,
 )
 from .validation import validate
@@ -173,6 +174,7 @@ def classify(
         {**row, **{key: row.get(header, "") for key, header in mapping.items()}} for row in rows
     ]
     finder = LocationFinder(config)
+    lookups = vocabulary_lookups(config)
     outputs, kept, origins, unresolved, dropped = [], [], [], [], []
     unmatched = {}
     seen = {}
@@ -270,7 +272,7 @@ def classify(
         normalized = {}
         for field in NORMALIZED_FIELDS:
             value = row.get(field, "")
-            normalized[field] = normalize(value, field, config) if value else ""
+            normalized[field] = normalize(value, field, lookups[field]) if value else ""
             if value and not normalized[field]:
                 flags.add(f"unmapped:{field}")
                 key = (field, comparison(value).replace(" ", ""))
