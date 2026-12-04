@@ -219,6 +219,15 @@ A code means something only together with its DSO: two DSOs may use the same cod
 different stations.
 _Avoid_: abbreviation, Kürzel (for the identifier)
 
+**Accepted station code**:
+A station code a human has agreed stands for the named station; only accepted codes are
+resolved when names are looked up in the gazetteer.
+_Avoid_: confirmed station code
+
+**Rejected station code**:
+A station code a human has judged not to stand for the named station; it is kept so the same
+reading is not proposed again.
+
 **Candidate**:
 One gazetteer entry returned as a possible spelling or identity of a queried name.
 _Avoid_: match, hit

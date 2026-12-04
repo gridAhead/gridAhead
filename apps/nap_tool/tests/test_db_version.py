@@ -41,6 +41,8 @@ SCHEMA_FINGERPRINTS = {
     26: "1f6ca5e239d9d897afd339948828da8f56273bee12b1afd71b404ba956475001",
     # 27: one proposal per location column (ADR-0009); data only, SCHEMA unchanged.
     27: "f38d1a4370069d4e23c1afa0f4a05eb7ca8bd6f1ccc28934e5ca7aa01212a9fb",
+    # 28: station_code table, reviewed in the UI and read by the gazetteer (ADR-0010).
+    28: "8e148dd5fa52ae8a3c56f3da72091b4a1e1e0d20580e3018cf4471bcc4e6e00c",
 }
 
 NEWER = (DB_VERSION + 1, "update nap_tool")

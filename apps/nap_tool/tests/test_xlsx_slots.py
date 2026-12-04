@@ -358,6 +358,7 @@ def test_upgrade_fills_source_type_and_renames_the_imported_type(tmp_path: Path)
         ),
         (25, {"proposal_tables": 2}),
         (26, {"proposals_split": 0}),
+        (27, {"station_codes_imported": 0}),
     ]
     with closing(sqlite3.connect(path)) as connection:
         types = dict(connection.execute("SELECT id, source_type FROM document"))

@@ -13,6 +13,7 @@ from nap_tool.database.migrate import migrate
 from nap_tool.database.upgrade import upgrade
 from nap_tool.downloader.commands import discover, download, sync_identifiers
 from nap_tool.extractor.commands import extract
+from nap_tool.station_codes import station_codes_app
 from nap_tool.ui.commands import ui
 
 app = typer.Typer(help="Discover, download, and extract grid extension plans.")
@@ -23,6 +24,7 @@ app.command(name="extract")(extract)
 app.command(name="migrate")(migrate)
 app.command(name="upgrade")(upgrade)
 app.add_typer(classify_app, name="classify")
+app.add_typer(station_codes_app, name="station-codes")
 
 
 app.command(name="ui")(ui)

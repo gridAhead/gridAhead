@@ -5,13 +5,11 @@
 """The gazetteer: place, station and plant names per DSO (ADR-0007).
 
 `gazetteer setup` downloads the sources and builds the gazetteer; `gazetteer match`
-fuzzy-matches names against the entries of one DSO and resolves its confirmed station
-codes from the hand-kept `$NAP_DATA_DIR/station_codes.csv`; `gazetteer codes check`
-validates that list.
+fuzzy-matches names against the entries of one DSO and resolves its accepted station
+codes, read from the `station_code` table of `$NAP_DATA_DIR/nap_tool.sqlite` (ADR-0010).
 """
 
 import argparse
-import csv
 import json
 import os
 import re
@@ -29,7 +27,6 @@ TYPE_PREFIX = re.compile(
 )
 # A trailing qualifier in parentheses, as in "Waren (Müritz)".
 QUALIFIER = re.compile(r"\s*\([^)]*\)$")
-STATION_CODE_COLUMNS = ["dso_mastr_nr", "code", "name", "evidence", "confirmed"]
 
 
 def data_dir() -> Path:
@@ -47,12 +44,6 @@ def data_dir() -> Path:
 def gazetteer_path() -> Path:
     """Return the gazetteer file, `gazetteer/gazetteer.sqlite` inside NAP_DATA_DIR."""
     return data_dir() / "gazetteer" / "gazetteer.sqlite"
-
-
-def station_codes_path() -> Path:
-    """Return the station code list, hand-kept and tracked in nap_data, unlike the
-    local-only gazetteer folder (ADR-0007)."""
-    return data_dir() / "station_codes.csv"
 
 
 def normalize(name: str) -> str:
@@ -145,58 +136,52 @@ def match(entries: list[tuple[dict, set[str]]], query: str, limit: int) -> list[
     return candidates[:limit]
 
 
-def load_station_codes(path: Path) -> list[dict[str, str]]:
-    """Read and validate the station code list.
+def accepted_codes(dso: str) -> dict[str, str]:
+    """Read the accepted station codes of one DSO from nap_tool's database (ADR-0010).
 
     Args:
-        path: `station_codes.csv` with STATION_CODE_COLUMNS.
+        dso: DSO MaStR number.
 
     Returns:
-        Its rows, confirmed or not.
+        Station name by code.
 
     Raises:
-        SystemExit: Naming the first invalid line: wrong header, a missing value, a
-            `confirmed` other than `yes` or empty, or a code listed twice for one DSO.
+        SystemExit: If the database or its station_code table is missing.
     """
-    with path.open(encoding="utf-8-sig", newline="") as stream:
-        reader = csv.DictReader(stream)
-        if reader.fieldnames != STATION_CODE_COLUMNS:
-            raise SystemExit(f"error: {path} needs the columns {','.join(STATION_CODE_COLUMNS)}")
-        rows, seen = [], set()
-        for line, raw in enumerate(reader, 2):
-            if None in raw:
-                raise SystemExit(f"error: {path} line {line}: more values than columns")
-            row = {key: (value or "").strip() for key, value in raw.items()}
-            key = (row["dso_mastr_nr"], row["code"])
-            if not all(key) or not row["name"]:
-                problem = "dso_mastr_nr, code and name are required"
-            elif row["confirmed"] not in ("yes", ""):
-                problem = "confirmed must be yes or empty"
-            elif key in seen:
-                problem = f"duplicate code {row['code']} for DSO {row['dso_mastr_nr']}"
-            else:
-                seen.add(key)
-                rows.append(row)
-                continue
-            raise SystemExit(f"error: {path} line {line}: {problem}")
-    return rows
+    path = data_dir() / "nap_tool.sqlite"
+    if not path.is_file():
+        raise SystemExit(f"error: {path} not found; check NAP_DATA_DIR")
+    with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as connection:
+        try:
+            rows = connection.execute(
+                "SELECT code, name FROM station_code WHERE dso_mastr_nr=? AND status='accepted'",
+                (dso,),
+            ).fetchall()
+        except sqlite3.OperationalError as error:
+            if "no such table" not in str(error):
+                message = f"error: cannot read station codes from {path}: {error}"
+                raise SystemExit(message) from error
+            raise SystemExit(
+                f"error: {path} has no station codes ({error}); run `nap-tool upgrade`"
+            ) from error
+    return dict(rows)
 
 
 def resolve_code(
     entries: list[tuple[dict, set[str]]], codes: dict[str, str], query: str
 ) -> dict | None:
-    """Resolve a query that is a confirmed station code of the DSO.
+    """Resolve a query that is an accepted station code of the DSO.
 
     Codes match exactly, case included, so a code such as WEST never swallows "West".
 
     Args:
         entries: Entries from `load_entries`.
-        codes: Confirmed codes of the DSO and their station names.
+        codes: Accepted codes of the DSO and their station names.
         query: Queried name.
 
     Returns:
         The code and name with every entry of that name (any source), or with the name
-        alone if the gazetteer has none; None if the query is no confirmed code.
+        alone if the gazetteer has none; None if the query is no accepted code.
     """
     code = query.strip()
     if code not in codes:
@@ -274,26 +259,11 @@ def main(argv: list[str] | None = None) -> None:
         "-n", type=positive_int, default=5, help="candidates per name (default: 5)"
     )
     match_parser.add_argument("names", nargs="+", metavar="NAME")
-    codes_parser = commands.add_parser("codes", help="Station codes in station_codes.csv.")
-    codes_commands = codes_parser.add_subparsers(dest="codes_command", required=True)
-    codes_commands.add_parser("check", help="Validate the list and count confirmed codes per DSO.")
     args = parser.parse_args(argv)
     if args.command == "setup":
         setup(args.refresh)
         return
     path = gazetteer_path()
-    codes_path = station_codes_path()
-    if args.command == "codes":
-        if not codes_path.is_file():
-            raise SystemExit(f"error: {codes_path} not found")
-        totals: dict[str, list[int]] = {}
-        for row in load_station_codes(codes_path):
-            counts = totals.setdefault(row["dso_mastr_nr"], [0, 0])
-            counts[0] += row["confirmed"] == "yes"
-            counts[1] += 1
-        for dso, (confirmed, total) in sorted(totals.items()):
-            print(f"{dso}: {confirmed} of {total} codes confirmed")
-        return
     if not path.is_file():
         raise SystemExit(
             f"error: gazetteer not found at {path}; build it with `gazetteer setup` "
@@ -302,11 +272,7 @@ def main(argv: list[str] | None = None) -> None:
     with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as connection:
         check_dso(connection, args.dso)
         entries = load_entries(connection, args.dso)
-    codes = {
-        row["code"]: row["name"]
-        for row in (load_station_codes(codes_path) if codes_path.is_file() else [])
-        if row["dso_mastr_nr"] == args.dso and row["confirmed"] == "yes"
-    }
+    codes = accepted_codes(args.dso)
     for query in args.names:
         result = resolve_code(entries, codes, query) or {
             "candidates": match(entries, query, args.n)

@@ -20,7 +20,7 @@ from typing import Iterator
 # formats the code parses. New documents, tables, reviews and outputs never bump
 # it. connect() never upgrades a database; `nap-tool upgrade` (database/upgrade.py)
 # applies a step's changes and then sets the new user_version.
-DB_VERSION = 27
+DB_VERSION = 28
 TABLE_TYPE_GRID_MEASURES = 1
 TABLE_TYPE_REGIONAL_SCENARIO_PARAMETERS = 2
 # Measure lists in the standard XLSX template (NAP 2026 onwards). The round belongs to the
@@ -120,6 +120,18 @@ CREATE TABLE IF NOT EXISTS proposal_location (
 );
 CREATE INDEX IF NOT EXISTS proposal_location_proposal ON proposal_location(proposal_id);
 """
+# DSO station codes and their human review (ADR-0010). modules/gazetteer reads the
+# accepted ones read-only: keep table and column names in step with it.
+STATION_CODE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS station_code (
+    id INTEGER PRIMARY KEY, dso_mastr_nr TEXT NOT NULL, code TEXT NOT NULL,
+    name TEXT NOT NULL, evidence TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'proposed'
+        CHECK (status IN ('proposed', 'accepted', 'rejected')),
+    created_at TEXT NOT NULL, reviewed_at TEXT,
+    UNIQUE (dso_mastr_nr, code)
+);
+"""
 SCHEMA = (
     TYPE_SCHEMA
     + """
@@ -218,6 +230,7 @@ CREATE INDEX IF NOT EXISTS harmonize_source_clean ON harmonize_field_source(clea
     + SET_SCHEMA
     + SET_OUTPUT_SCHEMA
     + PROPOSAL_SCHEMA
+    + STATION_CODE_SCHEMA
     + f"PRAGMA user_version = {DB_VERSION};"
 )
 

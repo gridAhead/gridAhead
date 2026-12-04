@@ -105,6 +105,13 @@ GN250_ROWS = [
 ]
 
 
+STATION_CODE_TABLE = (
+    "CREATE TABLE station_code (id INTEGER PRIMARY KEY, dso_mastr_nr TEXT NOT NULL, "
+    "code TEXT NOT NULL, name TEXT NOT NULL, evidence TEXT NOT NULL, "
+    "status TEXT NOT NULL DEFAULT 'proposed', created_at TEXT NOT NULL, reviewed_at TEXT)"
+)
+
+
 @pytest.fixture
 def data_dir(tmp_path, monkeypatch):
     """A temporary NAP_DATA_DIR whose gazetteer folder holds every source file."""
@@ -112,6 +119,10 @@ def data_dir(tmp_path, monkeypatch):
     folder = root / "gazetteer"
     folder.mkdir(parents=True)
     monkeypatch.setenv("NAP_DATA_DIR", str(root))
+    # The station codes live in nap_tool's database (ADR-0010); a copy of its table.
+    with closing(sqlite3.connect(root / "nap_tool.sqlite")) as connection:
+        connection.execute(STATION_CODE_TABLE)
+        connection.commit()
 
     write_layer(
         folder / "dso_areas_bnetza_2026-11-04.gpkg",

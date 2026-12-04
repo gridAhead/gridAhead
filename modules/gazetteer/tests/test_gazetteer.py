@@ -6,6 +6,8 @@
 
 import io
 import json
+import sqlite3
+from contextlib import closing
 
 import pytest
 from conftest import DSO_1, DSO_2
@@ -113,21 +115,26 @@ def test_mastr_operators_read_utf16_and_keep_only_operators_with_bnr():
     assert rows == [("SNB900000000001", "10000001", "Netze Eins")]
 
 
-def write_codes(data_dir, *rows: str) -> None:
-    (data_dir / "station_codes.csv").write_text(
-        "dso_mastr_nr,code,name,evidence,confirmed\n" + "".join(f"{row}\n" for row in rows),
-        encoding="utf-8",
-    )
+def write_codes(data_dir, *rows: tuple[str, str, str, str]) -> None:
+    """Store (DSO, code, name, status) rows in nap_tool's station_code table."""
+    with closing(sqlite3.connect(data_dir / "nap_tool.sqlite")) as connection:
+        connection.executemany(
+            "INSERT INTO station_code(dso_mastr_nr,code,name,evidence,status,created_at) "
+            "VALUES (?,?,?,'NAP',?,'2026-12-04')",
+            rows,
+        )
+        connection.commit()
 
 
-def test_a_confirmed_station_code_returns_every_entry_of_its_name(built, capsys):
+def test_an_accepted_station_code_returns_every_entry_of_its_name(built, capsys):
     write_codes(
         built,
-        f"{DSO_1},HOFE,Hochfeld,NAP p. 3,yes",
-        f"{DSO_1},ALBB,Albbruck,inferred,",
-        f"{DSO_2},HOFE,Fernau,NAP p. 9,yes",
+        (DSO_1, "HOFE", "Hochfeld", "accepted"),
+        (DSO_1, "ALBB", "Albbruck", "proposed"),
+        (DSO_1, "KROL", "Krohnstieg", "rejected"),
+        (DSO_2, "HOFE", "Fernau", "accepted"),
     )
-    hofe, albb = match(capsys, "--dso", DSO_1, "HOFE", "ALBB")
+    hofe, albb, krol = match(capsys, "--dso", DSO_1, "HOFE", "ALBB", "KROL")
 
     assert hofe["station_code"] == {"code": "HOFE", "name": "Hochfeld"}
     assert hofe["candidates"] == [
@@ -143,12 +150,13 @@ def test_a_confirmed_station_code_returns_every_entry_of_its_name(built, capsys)
             "voltage": "110000;20000",
         }
     ]
-    # An unconfirmed code is not resolved.
+    # Proposed and rejected codes are not resolved.
     assert "station_code" not in albb
+    assert "station_code" not in krol
 
 
 def test_a_station_code_without_gazetteer_entry_returns_its_name(built, capsys):
-    write_codes(built, f"{DSO_1},KROL,Krohnstieg,inferred,yes")
+    write_codes(built, (DSO_1, "KROL", "Krohnstieg", "accepted"))
     [krol] = match(capsys, "--dso", DSO_1, "KROL")
 
     assert krol["candidates"] == [
@@ -158,48 +166,22 @@ def test_a_station_code_without_gazetteer_entry_returns_its_name(built, capsys):
 
 def test_station_codes_are_case_sensitive(built, capsys):
     """A code such as WEST must not swallow the qualifier "West"."""
-    write_codes(built, f"{DSO_1},HOFE,Hochfeld,NAP p. 3,yes")
+    write_codes(built, (DSO_1, "HOFE", "Hochfeld", "accepted"))
     [result] = match(capsys, "--dso", DSO_1, "hofe")
 
     assert "station_code" not in result
 
 
-@pytest.mark.parametrize(
-    "rows,message",
-    [
-        (
-            (f"{DSO_1},HOFE,Hochfeld,,yes", f"{DSO_1},HOFE,Hofen,,"),
-            "line 3: duplicate code HOFE for DSO",
-        ),
-        ((f"{DSO_1},HOFE,Hochfeld,,ja",), "line 2: confirmed must be yes or empty"),
-        ((f"{DSO_1},,Hochfeld,,yes",), "line 2: dso_mastr_nr, code and name are required"),
-        ((f"{DSO_1},HOFE,Hochfeld,,yes,",), "line 2: more values than columns"),
-    ],
-)
-def test_codes_check_names_the_first_invalid_line(built, rows, message):
-    write_codes(built, *rows)
-    with pytest.raises(SystemExit) as error:
-        gazetteer.main(["codes", "check"])
-
-    assert message in str(error.value)
-
-
-def test_codes_check_counts_confirmed_codes_per_dso(built, capsys):
-    write_codes(
-        built,
-        f"{DSO_1},HOFE,Hochfeld,NAP p. 3,yes",
-        f"{DSO_1},ALBB,Albbruck,inferred,",
-        f"{DSO_2},HOFE,Fernau,NAP p. 9,yes",
-    )
-    gazetteer.main(["codes", "check"])
-
-    assert capsys.readouterr().out.splitlines() == [
-        f"{DSO_1}: 1 of 2 codes confirmed",
-        f"{DSO_2}: 1 of 1 codes confirmed",
-    ]
-
-
-def test_match_without_station_code_list_works_as_before(built, capsys):
+def test_match_without_station_codes_works_as_before(built, capsys):
     [result] = match(capsys, "--dso", DSO_1, "-n", "1", "HOFE")
 
     assert "station_code" not in result
+
+
+def test_missing_station_code_table_names_the_upgrade_command(built):
+    with closing(sqlite3.connect(built / "nap_tool.sqlite")) as connection:
+        connection.execute("DROP TABLE station_code")
+    with pytest.raises(SystemExit) as error:
+        gazetteer.main(["match", "--dso", DSO_1, "HOFE"])
+
+    assert "nap-tool upgrade" in str(error.value)

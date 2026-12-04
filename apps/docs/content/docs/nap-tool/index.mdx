@@ -79,7 +79,6 @@ $NAP_DATA_DIR/              # separate nap_data repository; see its README
   clean_reviewed/<clean>/   # reviewed cleaned CSVs
   harmonized/<set>/<scheme>.csv           # harmonized table per set and scheme
   classified/set_<set>/     # classification generations and current pointers
-  station_codes.csv         # hand-kept station codes per DSO, for `gazetteer match`
   gazetteer/                # local-only gazetteer build and its sources (ADR-0007)
   scripts/extract/, scripts/clean/        # snapshots of extraction and cleaning code
 
@@ -442,7 +441,6 @@ git-ignored in nap_data:
 # Once: place the BNetzA DSO areas (dso_areas_*.gpkg) in $NAP_DATA_DIR/gazetteer/.
 uv run --project modules/gazetteer gazetteer setup [--refresh]
 uv run --project modules/gazetteer gazetteer match --dso <MaStR number> "UW Albbruck" Dogern
-uv run --project modules/gazetteer gazetteer codes check
 ```
 
 `setup` downloads what is missing (`--refresh`: everything) and rebuilds
@@ -462,17 +460,24 @@ An entry belongs to every DSO whose area covers at least 1 % of the entry's muni
 - `ref`: OSM id or GN250 NNID
 - `municipality` and `district`
 
-A DSO's **station codes** (such as JENF for Jenfeld) are kept by hand in
-`$NAP_DATA_DIR/station_codes.csv`, tracked in nap_data, with the columns
-`dso_mastr_nr,code,name,evidence,confirmed`. `evidence` says where the name comes from
-(document and page, or how it was inferred); `confirmed` is `yes` once a person checked
-the row, else empty. An agent drafts the rows, a person confirms them. A code means
-something only together with its DSO. `match` resolves only confirmed codes, exactly
-and case-sensitively: its line then carries `station_code` (`code`, `name`) and, as
-candidates, every gazetteer entry of that name with its source, or the name alone with
-source `station_code` if the gazetteer has none. `codes check` validates the file
-(columns, required values, `confirmed`, one row per DSO and code) and counts the
-confirmed codes per DSO.
+A DSO's **station codes** (such as JENF for Jenfeld) live in the table `station_code`
+of `nap_tool.sqlite` (ADR-0010). A code means something only together with its DSO.
+An agent adds codes it reads from NAP documents, one JSON object per line on stdin:
+
+```bash
+uv run nap-tool station-codes add < codes.jsonl
+# {"dso_mastr_nr": "SNB948311994307", "code": "KUPZL", "name": "Kupferzell",
+#  "evidence": "netzebw_netzausbauplan_2024: LA 0325 KUPZL-HOHNG"}
+```
+
+`evidence` says where the name comes from (document and quote, or how it was inferred).
+Each new code is stored as `proposed`; a code the DSO already has is `skipped` and left as
+it is, so a review is never overwritten. A person accepts or rejects each code, and can
+correct its name, under **Settings → Station codes** in the UI; both decisions may change
+again, and rejected codes are kept. `match` reads the accepted codes read-only from
+`nap_tool.sqlite` and resolves them exactly and case-sensitively: its line then carries
+`station_code` (`code`, `name`) and, as candidates, every gazetteer entry of that name
+with its source, or the name alone with source `station_code` if the gazetteer has none.
 
 `propose rows` reads the current classification output of the set and scheme (run
 `classify` first) and prints one JSON line per measure that needs location help:
@@ -576,13 +581,14 @@ Decisions mark the classification output stale; rerun it to apply them.
 ## Data version
 
 `nap_tool.sqlite` carries the nap_data format version in `PRAGMA user_version`;
-this nap_tool expects `DB_VERSION = 27` (`src/nap_tool/database/schema.py`). Every
+this nap_tool expects `DB_VERSION = 28` (`src/nap_tool/database/schema.py`). Every
 database open refuses another version and says whether to update nap_tool or
 nap_data, and `nap-tool ui` prints the version on startup. `connect()` creates the
 schema in an empty file and never upgrades. If nap_data is older than this
 nap_tool, `uv run nap-tool upgrade` applies the steps in
 `src/nap_tool/database/upgrade.py` (the first starts at DB_VERSION 20; 25 -> 26 adds
-the proposal tables; 26 -> 27 splits proposals into one per location column); then commit and push nap_data so others pick up the new version.
+the proposal tables; 26 -> 27 splits proposals into one per location column; 27 -> 28 moves
+`station_codes.csv` into the `station_code` table and deletes the file); then commit and push nap_data so others pick up the new version.
 
 Bump `DB_VERSION` when a nap_tool built for the old value would fail on or misread
 data written under the new one, or the reverse: SQL schema, seeded ids such as

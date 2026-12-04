@@ -24,6 +24,7 @@ from nap_tool.database.upgrade import upgrade_repository
 GENERATION = "scheme_1_" + "a" * 32
 PROPOSAL_STEP = (25, {"proposal_tables": 2})
 SPLIT_STEP = (26, {"proposals_split": 0})
+STATION_CODE_STEP = (27, {"station_codes_imported": 0})
 
 # Step 24 -> 25 on a database built from the current SCHEMA: type 3 is already seeded.
 XLSX_SLOTS_UNCHANGED = {
@@ -79,6 +80,7 @@ def test_link_becomes_pointer(legacy: Path, kind: str) -> None:
         (24, XLSX_SLOTS_UNCHANGED),
         PROPOSAL_STEP,
         SPLIT_STEP,
+        STATION_CODE_STEP,
     ]
     assert _user_version(legacy / "nap_tool.sqlite") == DB_VERSION
     assert not os.path.lexists(link)
@@ -111,6 +113,7 @@ def test_bad_link_keeps_old_version_and_can_be_rerun(legacy: Path, target: str, 
         (24, XLSX_SLOTS_UNCHANGED),
         PROPOSAL_STEP,
         SPLIT_STEP,
+        STATION_CODE_STEP,
     ]
 
 
@@ -124,6 +127,7 @@ def test_repository_without_classification_output(legacy: Path) -> None:
         (24, XLSX_SLOTS_UNCHANGED),
         PROPOSAL_STEP,
         SPLIT_STEP,
+        STATION_CODE_STEP,
     ]
     assert _user_version(legacy / "nap_tool.sqlite") == DB_VERSION
 
@@ -169,6 +173,7 @@ def test_compact_sheet_column_is_added_to_a_version_21_database(tmp_path: Path) 
         (24, XLSX_SLOTS_UNCHANGED),
         PROPOSAL_STEP,
         SPLIT_STEP,
+        STATION_CODE_STEP,
     ]
     with closing(sqlite3.connect(path)) as connection:
         columns = [row[1] for row in connection.execute("PRAGMA table_info(document)")]
@@ -204,6 +209,7 @@ def test_publication_status_upgrade_preserves_existing_documents(tmp_path: Path)
         (24, {**XLSX_SLOTS_UNCHANGED, "source_type_report": 1}),
         PROPOSAL_STEP,
         SPLIT_STEP,
+        STATION_CODE_STEP,
     ]
     assert upgrade_repository(tmp_path) == []
     with closing(sqlite3.connect(path)) as connection:
@@ -264,7 +270,7 @@ def test_upgrade_splits_proposals_into_one_per_location_column(tmp_path: Path) -
                 (2, "end", "E", "e"),
             ],
         )
-    assert upgrade_repository(tmp_path) == [(26, {"proposals_split": 1})]
+    assert upgrade_repository(tmp_path) == [(26, {"proposals_split": 1}), STATION_CODE_STEP]
     with closing(sqlite3.connect(path)) as connection:
         proposals = connection.execute("SELECT * FROM proposal ORDER BY id").fetchall()
         locations = connection.execute(
@@ -279,4 +285,4 @@ def test_upgrade_splits_proposals_into_one_per_location_column(tmp_path: Path) -
     assert locations == [(1, "B"), (3, "A"), (1, "C"), (4, "D"), (2, "E")]
     with closing(sqlite3.connect(path)) as connection:
         connection.execute("PRAGMA user_version = 26")
-    assert upgrade_repository(tmp_path) == [SPLIT_STEP]
+    assert upgrade_repository(tmp_path) == [SPLIT_STEP, STATION_CODE_STEP]

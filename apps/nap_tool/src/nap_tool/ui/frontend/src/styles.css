@@ -833,6 +833,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .schema-file-content p { font-size: 11px; line-height: 1.5; }
 
 .settings-set-row-actions { display: flex; gap: 8px; flex-shrink: 0; }
+.settings-tabs { margin-bottom: 16px; }
+.settings-create select { padding: 7px 8px; border: 1px solid #d4e1e7; border-radius: 6px; background: white; color: var(--navy); font-size: 12px; }
+.station-code input { display: block; width: min(360px, 100%); margin-top: 6px; padding: 6px 8px; border: 1px solid #d4e1e7; border-radius: 6px; color: var(--navy); font-size: 12px; }
 .derived-badge { display: inline-block; margin-left: 5px; padding: 0 4px; border-radius: 4px; background: color-mix(in srgb, var(--accent, #2563eb) 15%, transparent); color: var(--accent, #2563eb); font-size: 10px; font-style: italic; font-weight: 600; line-height: 14px; vertical-align: middle; }
 
 .proposal-states { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 12px; border: 0; padding: 0; margin: 0; font-size: 12px; }
