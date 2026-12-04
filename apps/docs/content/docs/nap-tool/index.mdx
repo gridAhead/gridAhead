@@ -427,7 +427,8 @@ of the record's source text, independent of any set. Each proposal fills one loc
 column (start, end or via; ADR-0009). History is never deleted.
 
 ```bash
-uv run nap-tool classify propose rows --set-id 1 --scheme-id 7 [--dso <MaStR number>] [--limit 20]
+uv run nap-tool classify outputs     # sets and schemes with a classification output
+uv run nap-tool classify propose rows --set-id 1 --scheme-id 7 [--dso <MaStR number>] [--offset 0] [--limit 20]
 uv run nap-tool classify propose add --set-id 1 --scheme-id 7 \
   --model claude-opus-5-5 --skill-version 0.1 < proposals.jsonl
 ```
@@ -490,7 +491,12 @@ confirmed codes per DSO.
   Maßnahme") and an empty description are skipped, as are records with a proposal of
   any status for their current source text (`input_sha256`, see below); a changed
   source cell prints the record again.
-- `--dso` keeps one DSO's records; `--limit` stops after that many lines.
+- `--dso` keeps one DSO's records; `--offset` leaves out that many selected records
+  first (a run's skip list); `--limit` stops after that many lines.
+
+`classify outputs` prints one JSON line (`set_id`, `set_name`, `scheme_id`,
+`scheme_name`) per set and scheme that has a classification output, for picking the
+ids of `propose rows`.
 
 `propose add` reads one proposal per line on stdin:
 

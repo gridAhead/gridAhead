@@ -445,6 +445,26 @@ def test_rows_filters_by_dso_and_limits_the_count(repository, root):
     assert [package["row_id"] for package in rows("--dso", "ABC")] == ["1-2", "1-4"]
     assert [package["row_id"] for package in rows("--limit", "2")] == ["1-2", "1-3"]
     assert [package["row_id"] for package in rows("--dso", "ABC", "--limit", "1")] == ["1-2"]
+    assert [package["row_id"] for package in rows("--offset", "1", "--limit", "1")] == ["1-3"]
+    assert [package["row_id"] for package in rows("--dso", "ABC", "--offset", "1")] == ["1-4"]
+
+
+def test_outputs_lists_each_set_and_scheme_with_classification_output(root):
+    def outputs() -> list[dict]:
+        result = CliRunner().invoke(app, ["classify", "outputs"])
+        assert result.exit_code == 0, result.output
+        return [json.loads(line) for line in result.stdout.splitlines()]
+
+    assert outputs() == []
+    classified(root)
+    with connect(root / "nap_tool.sqlite") as db:
+        names = db.execute(
+            "SELECT s.name, c.name FROM harmonize_set s, harmonize_scheme c "
+            "WHERE s.id = 1 AND c.id = 1"
+        ).fetchone()
+    assert outputs() == [
+        {"set_id": 1, "set_name": names[0], "scheme_id": 1, "scheme_name": names[1]}
+    ]
 
 
 def test_rows_without_classification_output_fails_with_a_clear_error(root):

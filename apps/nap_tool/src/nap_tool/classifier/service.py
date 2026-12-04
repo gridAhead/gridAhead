@@ -772,6 +772,7 @@ def proposal_rows(
     set_id: int,
     *,
     dso: str | None = None,
+    offset: int = 0,
     limit: int | None = None,
 ) -> list[dict[str, str]]:
     """Select the measures of the current classification that need location help.
@@ -786,6 +787,7 @@ def proposal_rows(
         scheme_id: Harmonization scheme.
         set_id: Grid-measure set.
         dso: Only records of this DSO MaStR number.
+        offset: Leave out this many selected records first, e.g. the skip list of a run.
         limit: At most this many records, in classification output order.
 
     Returns:
@@ -825,6 +827,9 @@ def proposal_rows(
             or (row["row_id"], input_sha256(record)) in proposed
         ):
             continue
+        if offset:
+            offset -= 1
+            continue
         packages.append(
             {
                 "row_id": row["row_id"],
@@ -842,3 +847,25 @@ def proposal_rows(
         if len(packages) == limit:
             break
     return packages
+
+
+def classified_outputs(root: Path) -> list[dict[str, object]]:
+    """List every set and scheme that has a classification output.
+
+    Args:
+        root: Data repository root.
+
+    Returns:
+        Set id and name with scheme id and name, by set and scheme id.
+    """
+    with database(root) as connection:
+        pairs = connection.execute(
+            "SELECT s.id AS set_id, s.name AS set_name, c.id AS scheme_id, "
+            "c.name AS scheme_name FROM harmonize_set s, harmonize_scheme c "
+            "ORDER BY s.id, c.id"
+        ).fetchall()
+    return [
+        dict(pair)
+        for pair in pairs
+        if _pointer(root / "classified" / f"set_{pair['set_id']}", pair["scheme_id"]).is_file()
+    ]

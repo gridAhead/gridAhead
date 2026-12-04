@@ -1,7 +1,7 @@
 ---
 name: nap-locate-measures
 description: Location proposals for nap-tool records that stage 1 could not locate, via gazetteer lookup and `nap-tool classify propose add`. Use when asked to locate measures of a set and scheme.
-version: "0.3"
+version: "0.4"
 ---
 
 # Locate measures
@@ -10,7 +10,7 @@ You read each record's source text, look its names up in the gazetteer, and send
 
 ## Setup
 
-1. Get from the user the set id, the scheme id, optionally a DSO MaStR number, and how many chunks to do (default: until done).
+1. List the choices with `uv run --project apps/nap_tool nap-tool classify outputs`: one JSON line per set and scheme with a classification output. Ask the user to pick the set, then a scheme of that set, each as a list of choices (`set_id: set_name`, `scheme_id: scheme_name`); skip a question with only one choice and say which one you took. No lines → ask the user to run `classify` first. Then ask for an optional DSO MaStR number and how many chunks to do (default: until done).
 2. Run every command from the repo root with `NAP_DATA_DIR` exported in the shell; `gazetteer` reads only the environment, never a `.env` file.
    - `uv run --project apps/nap_tool nap-tool classify propose …`
    - `uv run --project modules/gazetteer gazetteer match …`
@@ -20,11 +20,11 @@ Done when you hold set id, scheme id, chunk count, model and version, and `echo 
 
 ## Loop
 
-Keep a **skip list**: row ids you will not propose for, each with its reason. `propose rows` prints every record without a stored proposal again on each call, so the skip list is how you move past them.
+Keep a **skip list**: row ids you will not propose for, each with its reason. `propose rows` prints every record without a stored proposal again on each call; skip-list records stay in front of the unread ones, so `--offset` with the skip list's length moves past them.
 
 Repeat per chunk:
 
-1. **Fetch**: `nap-tool classify propose rows --set-id S --scheme-id C [--dso D] --limit N`, with N = 20 plus the length of the skip list. Drop skip-list records from the output.
+1. **Fetch**: `nap-tool classify propose rows --set-id S --scheme-id C [--dso D] --offset K --limit 20`, with K = the length of the skip list. Drop any skip-list record that still shows up.
 2. **Read** each package: `measure_name`, `measure_description` and `upstream_grid_node` are the source text; `location_start`, `location_end` and `location_via` are what stage 1 already found; `asset_class` and `grid_level` are stage 1's reading. Collect the location names the text names.
 3. **Match**: one `gazetteer match --dso <dso_mastr_nr> NAME [NAME …]` per record, all its names in one call (records of the same DSO may share a call). Each candidate carries its `kind` (`place`, `station` or `plant`), `source`, `municipality` and `district`; judge from these whether it can be what the text names (a `plant` is no substation, a place in another district is likely a namesake). A name that is a confirmed station code of the DSO comes back with `station_code` (`code`, `name`) and the gazetteer entries of that name; see *Station codes*. If the gazetteer answers "unknown DSO MaStR number", propose from the text alone, without `candidate`. If it is missing, ask the user to run `gazetteer setup`.
 4. **Propose**: per record, write one line with its gap fills and, rarely, a correction (see Rules); a record with neither goes on the skip list. `propose rows` skips a record once it has a proposal, so send everything for a record in that one line. Pipe the chunk's proposal lines in with a quoted heredoc (`<<'EOF'`) to `nap-tool classify propose add --set-id S --scheme-id C --model M --skill-version V`.
