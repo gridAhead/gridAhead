@@ -53,6 +53,16 @@ KIND_COLUMNS = {
     "inferred_location_end": "inferred_location_end_kind",
 }
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+LocationKind = Literal[
+    "substation",
+    "switching_station",
+    "local_substation",
+    "search_area",
+    "street_address",
+    "code",
+    "place",
+]
+LOCATION_KINDS = get_args(LocationKind)
 
 
 class Evidence(BaseModel):
@@ -69,15 +79,7 @@ class ProposedLocation(BaseModel):
     model_config = ConfigDict(extra="forbid")
     role: Literal["start", "end", "via", "site", "area"]
     name: Text
-    kind: Literal[
-        "substation",
-        "switching_station",
-        "local_substation",
-        "search_area",
-        "street_address",
-        "code",
-        "place",
-    ]
+    kind: LocationKind
     evidence: Evidence
     candidate: Text | None = None
 

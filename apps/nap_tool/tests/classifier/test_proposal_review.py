@@ -15,6 +15,7 @@ from test_proposals import ALBBRUCK, classified, propose, set_source
 from typer.testing import CliRunner
 
 from nap_tool.classifier.rules import LIST_SEPARATOR
+from nap_tool.classifier.service import decide_proposal, proposal_overview
 from nap_tool.cli import app
 from nap_tool.data import sha256_file
 from nap_tool.database.schema import connect
@@ -306,3 +307,81 @@ def test_a_newer_proposal_for_an_accepted_column_is_a_conflict_even_if_stage_1_i
     assert row["inferred_location_via"] == "Laufenburg"
     assert "llm_proposal_conflict" in row["inferred_flags"].split(",")
     assert [(item["proposal_id"], item["reason"]) for item in export(root)] == [("2", "conflict")]
+
+
+def overview(root: Path) -> list[dict]:
+    """Classify, then list the proposals of set 1 and scheme 1 as the UI tab shows them."""
+    classified(root)
+    return proposal_overview(root, 1, 1)
+
+
+def test_overview_lists_each_proposal_with_its_state_against_stage_1(root):
+    propose({"row_id": "1-2", "locations": [END, VIA]})
+    end, via = overview(root)
+    assert end == {
+        "proposal_id": 1,
+        "row_id": "1-2",
+        "dso_slug": end["dso_slug"],
+        "asset_type": end["asset_type"],
+        "measure_type": end["measure_type"],
+        "measure_name": "Neubau 110 kV Leitung Albbruck - Waldshut",
+        "measure_description": "Kabelneubau",
+        "upstream_grid_node": "UW Albbruck",
+        "column": "end",
+        "stage1": "Waldshut",
+        "locations": [
+            {
+                "name": "Waldshut-Tiengen",
+                "kind": "substation",
+                "quote": "uw  albbruck",
+                "candidate": None,
+            }
+        ],
+        "state": "conflict",
+        "created_at": end["created_at"],
+    }
+    assert end["dso_slug"] and end["created_at"]
+    assert (via["proposal_id"], via["column"], via["stage1"], via["state"]) == (
+        2,
+        "via",
+        "",
+        "auto-accepted",
+    )
+
+
+def test_overview_shows_reviewed_superseded_and_stale_proposals(repository, root):
+    via = [VIA, {**VIA, "name": "Dogern"}]
+    propose({"row_id": "1-2", "locations": via[:1]}, {"row_id": "1-2", "locations": via[1:]})
+    start = {**ALBBRUCK, "name": "Laufenburg"}
+    propose({"row_id": "1-2", "locations": [END]}, {"row_id": "1-2", "locations": [start]})
+    assert review(root, export(root), p3="accept", p4="reject").exit_code == 0
+    assert [(entry["proposal_id"], entry["state"]) for entry in overview(root)] == [
+        (4, "rejected"),
+        (3, "accepted"),
+        (2, "auto-accepted"),
+        (1, "superseded"),
+    ]
+    set_source(repository, measure_description="Kabelneubau zum UW")
+    assert {entry["state"] for entry in overview(root)} == {"stale"}
+
+
+def test_a_decision_from_the_ui_accepts_a_proposal_and_refuses_a_second_verdict(root):
+    propose({"row_id": "1-2", "locations": [END]})
+    assert decide_proposal(root, 1, "accept") == "accepted"
+    assert [entry["state"] for entry in overview(root)] == ["accepted"]
+    with pytest.raises(ValueError, match="proposal 1 is already reviewed"):
+        decide_proposal(root, 1, "reject")
+
+
+def test_a_ui_correction_of_an_accepted_proposal_adds_a_human_one_with_its_kind(root):
+    propose({"row_id": "1-2", "locations": [END]})
+    assert decide_proposal(root, 1, "accept") == "accepted"
+    assert decide_proposal(root, 1, "Tiengen", kind="switching_station") == "corrected"
+    original, corrected = stored(root)
+    assert original["status"] == "accepted"
+    assert (corrected["model"], corrected["status"]) == ("human", "accepted")
+    [row] = classified(root)
+    assert (row["inferred_location_end"], row["inferred_location_end_kind"]) == (
+        "Tiengen",
+        "switching_station",
+    )

@@ -169,6 +169,10 @@ _Avoid_: suggestion, AI result, reading
 A proposal that would replace a location found by the stage-1 rules with a different name;
 it takes effect only after a human accepts it.
 
+**Auto-accepted proposal**:
+An unreviewed proposal that takes effect without human review because it only fills an
+attribute the stage-1 rules left empty.
+
 **Superseded proposal**:
 An unreviewed proposal replaced by a newer proposal for the same attribute of the same record.
 

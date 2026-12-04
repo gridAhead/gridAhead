@@ -562,6 +562,17 @@ uv run nap-tool classify propose review import review.csv
   An unknown or already reviewed proposal id or an invalid decision fails the import
   with the line number, and nothing is stored.
 
+The **LLM proposals** tab of the classification page lists the proposals of the
+selected set and scheme (after a classification run) with a state each: `conflict`,
+`auto-accepted`, `accepted`, `rejected`, `superseded` or `stale`; proposals that only
+repeat stage 1 are left out. By default it shows conflicts and auto-accepted ones;
+filters narrow by state, DSO, asset type, measure type, location column and kind.
+Each decision is stored at once through the same code as `import`. Conflicting and
+auto-accepted proposals can be accepted, rejected or corrected; accepted and rejected
+ones only corrected, which stores a new accepted human proposal (with a kind of its own
+if chosen) and leaves the reviewed one as it is. Superseded and stale ones are read-only.
+Decisions mark the classification output stale; rerun it to apply them.
+
 ## Data version
 
 `nap_tool.sqlite` carries the nap_data format version in `PRAGMA user_version`;

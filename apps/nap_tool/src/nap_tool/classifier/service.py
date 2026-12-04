@@ -31,6 +31,8 @@ from . import ClassificationResult, classify
 from .compact_sheet import CompactSheet, read_compact_sheet
 from .config import CONFIG_PATH, load_config
 from .proposals import (
+    LOCATION_KINDS,
+    ROLE_COLUMNS,
     SOURCE_FIELDS,
     STAGE1_LOCATIONS,
     ProposalLine,
@@ -38,6 +40,7 @@ from .proposals import (
     column_groups,
     input_sha256,
     pick_proposals,
+    proposed_columns,
     quote_error,
     row_id,
 )
@@ -291,20 +294,26 @@ def load_proposals(connection: sqlite3.Connection) -> dict[str, list[dict]]:
         connection: Open metadata database.
 
     Returns:
-        Proposals by row id, oldest created first, each with `id`, `status`, `input_sha256` and
+        Proposals by row id, oldest created first, each with `id`, `status`, `input_sha256`,
+        `created_at` and
         `locations` (`role`, `name`, `kind`, `candidate`, `quote`) in submission order.
     """
     proposals: dict[int, dict] = {}
     by_row: dict[str, list[dict]] = {}
     for row in connection.execute(
-        "SELECT p.id, p.row_id, p.status, p.input_sha256, l.role, l.name, l.kind, l.candidate, "
+        "SELECT p.id, p.row_id, p.status, p.input_sha256, p.created_at, l.role, l.name, l.kind, "
+        "l.candidate, "
         "l.evidence_quote "
         "FROM proposal p JOIN proposal_location l ON l.proposal_id = p.id "
         "ORDER BY p.created_at, p.id, l.id"
     ):
         if row["id"] not in proposals:
             proposals[row["id"]] = dict(
-                id=row["id"], status=row["status"], input_sha256=row["input_sha256"], locations=[]
+                id=row["id"],
+                status=row["status"],
+                input_sha256=row["input_sha256"],
+                created_at=row["created_at"],
+                locations=[],
             )
             by_row.setdefault(row["row_id"], []).append(proposals[row["id"]])
         proposals[row["id"]]["locations"].append(
@@ -689,6 +698,175 @@ def _review_row(record: dict[str, str], proposal: dict, reason: str) -> dict:
     )
 
 
+def proposal_overview(
+    root: Path, scheme_id: int, set_id: int, config_path: Path = CONFIG_PATH
+) -> list[dict]:
+    """List the proposals of a set's records with their state, as the UI review tab shows them.
+
+    States: `stale` (source text changed), `accepted` and `rejected` (reviewed), `conflict`
+    and `auto-accepted` (as `classify` treats them) and `superseded` (a newer proposal of
+    the column exists). Proposals that only repeat stage 1 are left out.
+
+    Args:
+        root: Data repository root.
+        scheme_id: Harmonization scheme.
+        set_id: Grid-measure set.
+        config_path: Classification YAML, as given to `classify`.
+
+    Returns:
+        One entry per proposal, by DSO, row id, column and state.
+
+    Raises:
+        ValueError: If the set and scheme have no classification output, or the harmonized
+            table is missing, stale or malformed.
+    """
+    if not _pointer(root / "classified" / f"set_{set_id}", scheme_id).is_file():
+        raise ValueError("Run classification first")
+    state = inputs(root, scheme_id, config_path, set_id=set_id)
+    rows, _, mapping = load_rows(state)
+    # Stage 1 alone, so proposals are judged against the rule results, as in review_rows.
+    result = classify(rows, state["config"], state["identifiers"], field_mapping=mapping)
+    entries = []
+    for out, record in zip(result.rows, with_field_keys(result.rows, mapping)):
+        proposals = state["proposals"].get(out["row_id"], [])
+        flags = set(out["inferred_flags"].split(LIST_SEPARATOR))
+        picked, conflicts = pick_proposals(record, out, flags, proposals)
+        digest = input_sha256(record)
+        own = out["inferred_record_type"] == "measure" and "refers_to_other_measure" not in flags
+        for proposal in proposals:
+            column = ROLE_COLUMNS[proposal["locations"][0]["role"]]
+            if proposal["input_sha256"] != digest:
+                status = "stale"
+            elif proposal["status"] != "proposed":
+                status = proposal["status"]
+            elif proposal in conflicts:
+                status = "conflict"
+            elif proposal in picked:
+                status = "auto-accepted"
+            elif own and proposed_columns(out, proposal):
+                status = "superseded"
+            else:
+                # ponytail: repeats stage 1 or the record is no measure: nothing to review
+                continue
+            entries.append(
+                dict(
+                    proposal_id=proposal["id"],
+                    row_id=out["row_id"],
+                    dso_slug=record.get("dso_slug", ""),
+                    asset_type=out["inferred_asset_type"],
+                    measure_type=out["inferred_measure_type"],
+                    **{field: record.get(field, "") for field in SOURCE_FIELDS},
+                    column=column.removeprefix("inferred_location_"),
+                    stage1=out[column],
+                    locations=[
+                        {key: location[key] for key in ("name", "kind", "quote", "candidate")}
+                        for location in proposal["locations"]
+                    ],
+                    state=status,
+                    created_at=proposal["created_at"],
+                )
+            )
+    order = list(STAGE1_LOCATIONS)
+    return sorted(
+        entries,
+        key=lambda entry: (
+            entry["dso_slug"],
+            [int(part) for part in entry["row_id"].split("-")],
+            order.index(entry["column"]),
+            entry["state"],
+        ),
+    )
+
+
+def _decide(
+    db: sqlite3.Connection,
+    proposal_id: object,
+    decision: str,
+    reviewed_at: str,
+    kind: str | None = None,
+) -> str:
+    """Store one decision on a proposal; shared by the review CSV and the UI (ADR-0008).
+
+    `accept` and `reject` set the status of an unreviewed proposal. Any other decision is
+    a correction: corrected names separated by `;` in location order, stored as an accepted
+    proposal with `model = human` (and `kind` for every location, if given). A correction
+    rejects an unreviewed original and leaves a reviewed one as it is.
+
+    Returns:
+        `accepted`, `rejected` or `corrected`.
+
+    Raises:
+        ValueError: For an unknown proposal id, a verdict on a reviewed proposal or an
+            invalid decision.
+    """
+    proposal = db.execute("SELECT * FROM proposal WHERE id=?", (proposal_id,)).fetchone()
+    if proposal is None:
+        raise ValueError(f"unknown proposal id {proposal_id!r}")
+    status = {"accept": "accepted", "reject": "rejected"}.get(decision.casefold())
+    if status and proposal["status"] != "proposed":
+        raise ValueError(f"proposal {proposal_id} is already reviewed")
+    if kind is not None and kind not in LOCATION_KINDS:
+        raise ValueError(f"unknown kind {kind!r}")
+    locations = db.execute(
+        "SELECT * FROM proposal_location WHERE proposal_id=? ORDER BY id", (proposal["id"],)
+    ).fetchall()
+    names = [name.strip() for name in decision.split(";")]
+    if not status and (len(names) != len(locations) or not all(names)):
+        raise ValueError(
+            f"invalid decision {decision!r}; use accept, reject or "
+            f"{len(locations)} corrected name(s) separated by ';'"
+        )
+    if proposal["status"] == "proposed":
+        db.execute(
+            "UPDATE proposal SET status=?, reviewed_at=? WHERE id=?",
+            (status or "rejected", reviewed_at, proposal["id"]),
+        )
+    if status:
+        return status
+    corrected = db.execute(
+        "INSERT INTO proposal(row_id,input_sha256,model,created_at,status,reviewed_at) "
+        "VALUES (?,?,'human',?,'accepted',?)",
+        (proposal["row_id"], proposal["input_sha256"], reviewed_at, reviewed_at),
+    ).lastrowid
+    _insert_locations(
+        db,
+        corrected,
+        [
+            (
+                location["role"],
+                name,
+                kind or location["kind"],
+                location["evidence_field"],
+                location["evidence_quote"],
+                # The candidate backed the original spelling only.
+                location["candidate"] if name == location["name"] else None,
+            )
+            for location, name in zip(locations, names)
+        ],
+    )
+    return "corrected"
+
+
+def decide_proposal(root: Path, proposal_id: int, decision: str, kind: str | None = None) -> str:
+    """Store one decision from the UI review tab; see `_decide`.
+
+    Args:
+        root: Data repository root.
+        proposal_id: The proposal decided on.
+        decision: `accept`, `reject` or corrected names separated by `;`.
+        kind: Location kind of a correction; the original kind if not given.
+
+    Returns:
+        `accepted`, `rejected` or `corrected`.
+
+    Raises:
+        ValueError: For an unknown proposal, a verdict on a reviewed one or an invalid
+            decision.
+    """
+    with connect(root / "nap_tool.sqlite") as db:
+        return _decide(db, proposal_id, decision.strip(), now(), kind)
+
+
 def import_review(root: Path, rows: Iterable[dict[str, str]]) -> dict[str, int]:
     """Store the decisions of a review CSV; any invalid row stores nothing (ADR-0008).
 
@@ -718,51 +896,13 @@ def import_review(root: Path, rows: Iterable[dict[str, str]]) -> dict[str, int]:
             if not decision:
                 continue
             proposal_id = (row["proposal_id"] or "").strip()
-            proposal = db.execute("SELECT * FROM proposal WHERE id=?", (proposal_id,)).fetchone()
-            if proposal is None:
-                raise ValueError(f"Line {line}: unknown proposal id {proposal_id!r}")
-            if proposal["status"] != "proposed":
-                raise ValueError(f"Line {line}: proposal {proposal_id} is already reviewed")
-            status = {"accept": "accepted", "reject": "rejected"}.get(decision.casefold())
-            locations = db.execute(
-                "SELECT * FROM proposal_location WHERE proposal_id=? ORDER BY id",
-                (proposal["id"],),
-            ).fetchall()
-            names = [name.strip() for name in decision.split(";")]
-            if not status and (len(names) != len(locations) or not all(names)):
-                raise ValueError(
-                    f"Line {line}: invalid decision {decision!r}; use accept, reject or "
-                    f"{len(locations)} corrected name(s) separated by ';'"
-                )
-            db.execute(
-                "UPDATE proposal SET status=?, reviewed_at=? WHERE id=?",
-                (status or "rejected", reviewed_at, proposal["id"]),
-            )
-            if status:
-                counts[status] += 1
-                continue
-            corrected = db.execute(
-                "INSERT INTO proposal(row_id,input_sha256,model,created_at,status,reviewed_at) "
-                "VALUES (?,?,'human',?,'accepted',?)",
-                (proposal["row_id"], proposal["input_sha256"], reviewed_at, reviewed_at),
-            ).lastrowid
-            _insert_locations(
-                db,
-                corrected,
-                [
-                    (
-                        location["role"],
-                        name,
-                        location["kind"],
-                        location["evidence_field"],
-                        location["evidence_quote"],
-                        # The candidate backed the original spelling only.
-                        location["candidate"] if name == location["name"] else None,
-                    )
-                    for location, name in zip(locations, names)
-                ],
-            )
-            counts["corrected"] += 1
+            status = db.execute("SELECT status FROM proposal WHERE id=?", (proposal_id,)).fetchone()
+            try:
+                if status and status["status"] != "proposed":
+                    raise ValueError(f"proposal {proposal_id} is already reviewed")
+                counts[_decide(db, proposal_id, decision, reviewed_at)] += 1
+            except ValueError as error:
+                raise ValueError(f"Line {line}: {error}") from error
     return counts
 
 
