@@ -1,7 +1,7 @@
 ---
 name: nap-locate-measures
 description: Location proposals for nap-tool records that stage 1 could not locate, via gazetteer lookup and `nap-tool classify propose add`. Use when asked to locate measures of a set and scheme.
-version: "0.4"
+version: "0.5"
 ---
 
 # Locate measures
@@ -20,17 +20,17 @@ Done when you hold set id, scheme id, chunk count, model and version, and `echo 
 
 ## Loop
 
-Keep a **skip list**: row ids you will not propose for, each with its reason. `propose rows` prints every record without a stored proposal again on each call; skip-list records stay in front of the unread ones, so `--offset` with the skip list's length moves past them.
+Fetch the work list once: `nap-tool classify propose rows --set-id S --scheme-id C [--dso D] > pending.jsonl`, a temporary file (e.g. in your scratchpad), one package per line. Do not print it whole; it can hold tens of thousands of records. Keep a **skip list**: row ids you will not propose for, each with its reason.
 
-Repeat per chunk:
+Repeat per chunk of 20 lines of the file:
 
-1. **Fetch**: `nap-tool classify propose rows --set-id S --scheme-id C [--dso D] --offset K --limit 20`, with K = the length of the skip list. Drop any skip-list record that still shows up.
+1. **Fetch**: the next 20 lines, e.g. `sed -n '1,20p' pending.jsonl`, then `21,40` and so on.
 2. **Read** each package: `measure_name`, `measure_description` and `upstream_grid_node` are the source text; `location_start`, `location_end` and `location_via` are what stage 1 already found; `asset_class` and `grid_level` are stage 1's reading. Collect the location names the text names.
 3. **Match**: one `gazetteer match --dso <dso_mastr_nr> NAME [NAME …]` per record, all its names in one call (records of the same DSO may share a call). Each candidate carries its `kind` (`place`, `station` or `plant`), `source`, `municipality` and `district`; judge from these whether it can be what the text names (a `plant` is no substation, a place in another district is likely a namesake). A name that is a confirmed station code of the DSO comes back with `station_code` (`code`, `name`) and the gazetteer entries of that name; see *Station codes*. If the gazetteer answers "unknown DSO MaStR number", propose from the text alone, without `candidate`. If it is missing, ask the user to run `gazetteer setup`.
 4. **Propose**: per record, write one line with its gap fills and, rarely, a correction (see Rules); a record with neither goes on the skip list. `propose rows` skips a record once it has a proposal, so send everything for a record in that one line. Pipe the chunk's proposal lines in with a quoted heredoc (`<<'EOF'`) to `nap-tool classify propose add --set-id S --scheme-id C --model M --skill-version V`.
 5. **Fix**: `propose add` prints one report per input line, matched by its `line` number (`row_id` is null for a malformed line): `"status": "stored"`, or `"status": "rejected"` with a `reason`. Correct each rejected proposal line and resend it once; still rejected → skip list.
 
-A chunk is done when every package in it is `stored` or on the skip list. The run is done when a fetch returns only skip-list records or the chunk count is reached; then write the Summary.
+A chunk is done when every package in it is `stored` or on the skip list. The run is done at the end of the file or when the chunk count is reached; then write the Summary.
 
 ### Proposal line
 
@@ -62,4 +62,4 @@ If `propose add` rejects a line's shape, see "Location proposals" in `apps/docs/
 
 ## Summary
 
-When the run ends, report to the user: chunks done; proposal lines stored and rejected; the skip list with reasons; every rejection reason you could not fix; row ids where stage 1 looks wrong but you sent no correction; patterns you noticed in the source text.
+When the run ends, report to the user: chunks done; proposal lines stored and rejected; the skip list as a count per reason, with a few example row ids each; every rejection reason you could not fix; row ids where stage 1 looks wrong but you sent no correction; patterns you noticed in the source text.

@@ -95,12 +95,11 @@ def propose_rows_command(
     scheme_id: int = typer.Option(..., min=1, help="Harmonization scheme of the records"),
     set_id: int = typer.Option(..., min=1, help="Set of the records"),
     dso: str | None = typer.Option(None, help="Only records of this DSO MaStR number"),
-    offset: int = typer.Option(0, min=0, help="Leave out this many records first"),
     limit: int | None = typer.Option(None, min=1, help="At most this many records"),
 ) -> None:
     """Print the measures that need location help as JSON lines."""
     try:
-        packages = proposal_rows(data_dir(), scheme_id, set_id, dso=dso, offset=offset, limit=limit)
+        packages = proposal_rows(data_dir(), scheme_id, set_id, dso=dso, limit=limit)
     except (ValueError, RuntimeError, OSError, sqlite3.Error) as error:
         typer.echo(f"Proposal error: {error}", err=True)
         raise typer.Exit(1) from error

@@ -445,8 +445,6 @@ def test_rows_filters_by_dso_and_limits_the_count(repository, root):
     assert [package["row_id"] for package in rows("--dso", "ABC")] == ["1-2", "1-4"]
     assert [package["row_id"] for package in rows("--limit", "2")] == ["1-2", "1-3"]
     assert [package["row_id"] for package in rows("--dso", "ABC", "--limit", "1")] == ["1-2"]
-    assert [package["row_id"] for package in rows("--offset", "1", "--limit", "1")] == ["1-3"]
-    assert [package["row_id"] for package in rows("--dso", "ABC", "--offset", "1")] == ["1-4"]
 
 
 def test_outputs_lists_each_set_and_scheme_with_classification_output(root):
