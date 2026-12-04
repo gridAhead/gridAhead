@@ -4,8 +4,9 @@
 
 """Location proposals: their line format, input hash, evidence check and application.
 
-Claude proposes, code decides (ADR-0002, ADR-0008): a proposal only fills empty location
-columns, deterministically and flagged, and only while its record's source text is unchanged.
+Claude proposes, code decides (ADR-0002, ADR-0008): a proposal fills one location column
+(ADR-0009), only if it is empty or a human accepted the proposal, deterministically and
+flagged, and only while its record's source text is unchanged.
 """
 
 from __future__ import annotations
@@ -168,88 +169,112 @@ def proposed_columns(out: dict[str, str], proposal: dict) -> dict[str, list[dict
     }
 
 
-def replaces_stage1_location(out: dict[str, str], proposal: dict) -> bool:
-    """Tell whether a proposal would replace a stage-1 location with a different one.
+def column_groups(locations: list[ProposedLocation]) -> dict[str, list[ProposedLocation]]:
+    """Group a line's locations by the location column they fill (ADR-0009).
 
     Args:
-        out: Derived values of the record after stage 1.
-        proposal: Proposal with `locations` (`role`, `name`, `kind`).
+        locations: Locations of one proposal line.
 
     Returns:
-        True if a column the proposal would change already has a stage-1 value.
+        The locations of each column, columns and locations in submission order.
     """
-    return any(out[column] for column in proposed_columns(out, proposal))
+    groups: dict[str, list[ProposedLocation]] = {}
+    for location in locations:
+        groups.setdefault(ROLE_COLUMNS[location.role], []).append(location)
+    return groups
 
 
 def pick_proposals(
     record: dict[str, str], out: dict[str, str], flags: set[str], proposals: list[dict]
-) -> tuple[dict | None, list[dict]]:
-    """Return the proposal `classify` applies to a record and its unreviewed conflicts.
+) -> tuple[list[dict], list[dict]]:
+    """Return the proposals `classify` applies to a record and its unreviewed conflicts.
+
+    Each proposal fills one location column (ADR-0009). Per column, a non-stale proposal
+    of any status supersedes the older unreviewed ones, so rejecting the newest one does
+    not revive an older one.
 
     Args:
         record: Record with stable field keys.
         out: Derived values of the record after stage 1.
         flags: Flags of the record after stage 1.
-        proposals: Proposed and accepted proposals of the record, oldest first, each with
-            `status`, `input_sha256` and `locations`.
+        proposals: Proposals of the record, oldest created first, each with `status`,
+            `input_sha256` and `locations`.
 
     Returns:
-        The newest non-stale accepted proposal, else the newest non-stale proposed one
-        that only fills empty location columns (auto-acceptance), else None; and every
-        non-stale proposed one that would replace a stage-1 location. Both are empty for
-        a record that is no measure of its own.
+        Per column, the newest non-stale accepted proposal, else the newest non-stale
+        proposal if it is proposed and the column is empty after stage 1
+        (auto-acceptance); and per column, that newest proposal if it is proposed and
+        would replace a stage-1 location or an accepted proposal. Both are empty for a
+        record that is no measure of its own.
     """
     if out["inferred_record_type"] != "measure" or "refers_to_other_measure" in flags:
-        return None, []
+        return [], []
     digest = input_sha256(record)
-    fresh = [proposal for proposal in proposals if proposal["input_sha256"] == digest]
-    # A proposal that only repeats stage 1 changes nothing, so it never shadows another.
-    changing = [proposal for proposal in fresh if proposed_columns(out, proposal)]
-    accepted = [proposal for proposal in changing if proposal["status"] == "accepted"]
-    pending = [proposal for proposal in changing if proposal["status"] == "proposed"]
-    conflicts = [proposal for proposal in pending if replaces_stage1_location(out, proposal)]
-    fills = [proposal for proposal in pending if proposal not in conflicts]
-    return (accepted or fills or [None])[-1], conflicts
+    by_column: dict[str, list[dict]] = {}
+    for proposal in proposals:
+        # A proposal that only repeats stage 1 changes nothing, so it never shadows another.
+        if proposal["input_sha256"] == digest:
+            for column in proposed_columns(out, proposal):
+                by_column.setdefault(column, []).append(proposal)
+    picked, conflicts = [], []
+    for column, items in by_column.items():
+        accepted = [proposal for proposal in items if proposal["status"] == "accepted"]
+        pending = [proposal for proposal in items[-1:] if proposal["status"] == "proposed"]
+        # A newer proposal would replace a stage-1 or a human-accepted value: review it.
+        if out[column] or accepted:
+            conflicts += pending
+            pending = []
+        picked += (accepted or pending)[-1:]
+    return picked, conflicts
 
 
 def apply_proposal(
     record: dict[str, str], out: dict[str, str], flags: set[str], proposals: list[dict]
 ) -> set[str]:
-    """Fill location columns of a measure from the proposal picked by `pick_proposals`.
+    """Fill location columns of a measure from the proposals picked by `pick_proposals`.
 
-    An accepted proposal replaces the stage-1 values of the columns it names. A proposed
-    (not reviewed) one applies only if every location it proposes fills an empty stage-1
-    column; one that would replace a stage-1 location flags the record as a conflict and
-    is not applied, without blocking a gap-filling proposal of the same record.
+    An accepted proposal replaces the stage-1 value of its column. A proposed (not
+    reviewed) one applies only if its column is empty after stage 1; one that would
+    replace a stage-1 location flags the record as a conflict and is not applied, without
+    blocking gap-filling proposals for other columns.
 
     Args:
         record: Record with stable field keys.
         out: Derived values; the location columns are filled in place.
         flags: Flags of the record after stage 1.
-        proposals: Proposed and accepted proposals of the record, oldest first, each with
-            `status`, `input_sha256` and `locations` (`role`, `name`, `kind`).
+        proposals: Proposals of the record, oldest created first, each with `status`,
+            `input_sha256` and `locations` (`role`, `name`, `kind`).
 
     Returns:
         The record's flags, with `location_source:llm_proposal` if a proposal applied
-        (plus `llm_proposal_reviewed` if a human accepted it), and
+        (plus `llm_proposal_reviewed` if a human accepted every applied one), and
         `llm_proposal_conflict` if one conflicts.
     """
-    proposal, conflicts = pick_proposals(record, out, flags, proposals)
+    picked, conflicts = pick_proposals(record, out, flags, proposals)
     if conflicts:
         flags = flags | {CONFLICT_FLAG}
-    columns = proposed_columns(out, proposal) if proposal else {}
-    if not columns:
+    if not picked:
         return flags
-    accepted = proposal["status"] == "accepted"
-    if accepted and replaces_stage1_location(out, proposal):
-        if not any(out[column] for column in set(STAGE1_LOCATIONS.values()) - columns.keys()):
-            # Every stage-1 location is overruled, so its derivation flags no longer hold.
-            flags = {flag for flag in flags if not flag.startswith(STAGE1_LOCATION_FLAGS)}
+    columns: dict[str, list[dict]] = {}
+    for proposal in picked:
+        columns.update(proposed_columns(out, proposal))
+    reviewed = {
+        column
+        for proposal in picked
+        if proposal["status"] == "accepted"
+        for column in proposed_columns(out, proposal)
+    }
+    stage1 = {column for column in STAGE1_LOCATIONS.values() if out[column]}
+    if stage1 & reviewed and not stage1 - reviewed:
+        # Every stage-1 location is overruled, so its derivation flags no longer hold.
+        flags = {flag for flag in flags if not flag.startswith(STAGE1_LOCATION_FLAGS)}
     for column, locations in columns.items():
         out[column] = LIST_SEPARATOR.join(location["name"] for location in locations)
         if column in KIND_COLUMNS:
             out[KIND_COLUMNS[column]] = locations[0]["kind"]
-    flags = flags | {LLM_PROPOSAL_FLAG} | ({REVIEWED_PROPOSAL_FLAG} if accepted else set())
+    flags = flags | {LLM_PROPOSAL_FLAG}
+    if reviewed == columns.keys():
+        flags = flags | {REVIEWED_PROPOSAL_FLAG}
     if out["inferred_location_start"]:
         flags.discard("location_missing")
     if out["inferred_location_end"]:

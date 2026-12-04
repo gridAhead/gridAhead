@@ -39,6 +39,8 @@ SCHEMA_FINGERPRINTS = {
     25: "62d6e7b716ef1d2d9480a2e8a8071c2b85f6177c42d43481f81e88bb96145a79",
     # 26: location proposal tables (ADR-0008).
     26: "1f6ca5e239d9d897afd339948828da8f56273bee12b1afd71b404ba956475001",
+    # 27: one proposal per location column (ADR-0009); data only, SCHEMA unchanged.
+    27: "f38d1a4370069d4e23c1afa0f4a05eb7ca8bd6f1ccc28934e5ca7aa01212a9fb",
 }
 
 NEWER = (DB_VERSION + 1, "update nap_tool")

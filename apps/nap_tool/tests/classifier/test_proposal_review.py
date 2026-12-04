@@ -14,11 +14,13 @@ import pytest
 from test_proposals import ALBBRUCK, classified, propose, set_source
 from typer.testing import CliRunner
 
+from nap_tool.classifier.rules import LIST_SEPARATOR
 from nap_tool.cli import app
 from nap_tool.data import sha256_file
 from nap_tool.database.schema import connect
 
 VIA = {**ALBBRUCK, "role": "via", "name": "Laufenburg"}
+VIAS = [VIA, {**VIA, "name": "Dogern", "candidate": None}]
 END = {**ALBBRUCK, "role": "end", "name": "Waldshut-Tiengen", "candidate": None}
 
 
@@ -47,22 +49,39 @@ def export(root: Path) -> list[dict[str, str]]:
         return list(csv.DictReader(stream))
 
 
-def test_export_lists_a_conflicting_proposal_with_an_empty_decision(root):
+def test_export_lists_each_column_of_a_line_as_its_own_proposal_with_its_quote(root):
     propose({"row_id": "1-2", "locations": [VIA, END]})
+    common = {
+        "row_id": "1-2",
+        "measure_name": "Neubau 110 kV Leitung Albbruck - Waldshut",
+        "measure_description": "Kabelneubau",
+        "upstream_grid_node": "UW Albbruck",
+        "stage1_location": "start: Albbruck; end: Waldshut",
+        "quote": "uw  albbruck",
+        "decision": "",
+    }
     assert export(root) == [
         {
-            "proposal_id": "1",
-            "row_id": "1-2",
+            **common,
+            "proposal_id": "2",
             "reason": "conflict",
-            "measure_name": "Neubau 110 kV Leitung Albbruck - Waldshut",
-            "measure_description": "Kabelneubau",
-            "upstream_grid_node": "UW Albbruck",
-            "stage1_location": "start: Albbruck; end: Waldshut",
-            "proposal": "via: Laufenburg (substation); end: Waldshut-Tiengen (substation)",
-            "candidate": "node/123456; ",
-            "decision": "",
-        }
+            "proposal": "end: Waldshut-Tiengen (substation)",
+            "candidate": "",
+        },
+        {
+            **common,
+            "proposal_id": "1",
+            "reason": "audit",
+            "proposal": "via: Laufenburg (substation)",
+            "candidate": "node/123456",
+        },
     ]
+
+
+def test_export_lists_only_the_newest_of_several_unreviewed_conflicts_of_a_column(root):
+    propose({"row_id": "1-2", "locations": [END]})
+    propose({"row_id": "1-2", "locations": [{**END, "name": "Tiengen"}]})
+    assert [(row["proposal_id"], row["reason"]) for row in export(root)] == [("2", "conflict")]
 
 
 def write_records(repository, dso_counts: dict[str, int]) -> list[str]:
@@ -134,7 +153,7 @@ def stored(root: Path) -> list[dict]:
 
 
 def test_an_accepted_conflicting_proposal_replaces_the_stage_1_location(root):
-    propose({"row_id": "1-2", "locations": [VIA, END]})
+    propose({"row_id": "1-2", "locations": [END]})
     result = review(root, export(root), p1="accept")
     assert result.exit_code == 0, result.output
     [proposal] = stored(root)
@@ -142,10 +161,9 @@ def test_an_accepted_conflicting_proposal_replaces_the_stage_1_location(root):
     [row] = classified(root)
     assert (
         row["inferred_location_start"],
-        row["inferred_location_via"],
         row["inferred_location_end"],
         row["inferred_location_end_kind"],
-    ) == ("Albbruck", "Laufenburg", "Waldshut-Tiengen", "substation")
+    ) == ("Albbruck", "Waldshut-Tiengen", "substation")
     flags = row["inferred_flags"].split(",")
     assert {"location_source:llm_proposal", "llm_proposal_reviewed"} <= set(flags)
     assert "llm_proposal_conflict" not in flags
@@ -154,7 +172,7 @@ def test_an_accepted_conflicting_proposal_replaces_the_stage_1_location(root):
 
 def test_a_rejected_proposal_is_never_applied_and_stays_in_the_database(root):
     [before] = classified(root)
-    propose({"row_id": "1-2", "locations": [VIA, END]})
+    propose({"row_id": "1-2", "locations": [END]})
     assert review(root, export(root), p1="reject").exit_code == 0
     [after] = classified(root)
     assert after == before
@@ -163,8 +181,8 @@ def test_a_rejected_proposal_is_never_applied_and_stays_in_the_database(root):
 
 
 def test_a_correction_stores_an_accepted_human_proposal_that_classify_applies(root):
-    propose({"row_id": "1-2", "locations": [VIA, END]})
-    result = review(root, export(root), p1="Laufenburg; Waldshut")
+    propose({"row_id": "1-2", "locations": VIAS})
+    result = review(root, export(root), p1="Laufenburg; Dogern-Nord")
     assert result.exit_code == 0, result.output
     original, corrected = stored(root)
     assert (original["status"], original["reviewed_at"]) == ("rejected", corrected["reviewed_at"])
@@ -179,12 +197,9 @@ def test_a_correction_stores_an_accepted_human_proposal_that_classify_applies(ro
             (row["role"], row["name"], row["candidate"])
             for row in db.execute("SELECT * FROM proposal_location WHERE proposal_id=2")
         ]
-    assert locations == [("via", "Laufenburg", "node/123456"), ("end", "Waldshut", None)]
+    assert locations == [("via", "Laufenburg", "node/123456"), ("via", "Dogern-Nord", None)]
     [row] = classified(root)
-    assert (row["inferred_location_via"], row["inferred_location_end"]) == (
-        "Laufenburg",
-        "Waldshut",
-    )
+    assert row["inferred_location_via"] == LIST_SEPARATOR.join(["Laufenburg", "Dogern-Nord"])
 
 
 @pytest.mark.parametrize(
@@ -197,10 +212,10 @@ def test_a_correction_stores_an_accepted_human_proposal_that_classify_applies(ro
 def test_import_refuses_an_unknown_id_or_invalid_decision_and_writes_nothing(
     repository, root, decisions, message
 ):
-    propose({"row_id": "1-2", "locations": [VIA, END]})
+    propose({"row_id": "1-2", "locations": VIAS})
     rows = export(root)
     set_source(repository, measure_description="Kabelneubau Albbruck")
-    propose({"row_id": "1-2", "locations": [VIA, END]})
+    propose({"row_id": "1-2", "locations": VIAS})
     rows += [{**rows[0], "proposal_id": "2"}, {**rows[0], "proposal_id": "9"}]
     before = stored(root)
     result = review(root, rows, **decisions)
@@ -250,9 +265,10 @@ def test_a_conflicting_proposal_does_not_block_a_gap_filling_one_of_the_same_rec
     flags = row["inferred_flags"].split(",")
     assert {"location_source:llm_proposal", "llm_proposal_conflict"} <= set(flags)
     rows = export(root)
+    # The second line's end supersedes the first line's, so only proposal 3 is sampled.
     assert [(item["proposal_id"], item["reason"]) for item in rows] == [
         ("2", "conflict"),
-        ("1", "audit"),
+        ("3", "audit"),
     ]
     assert review(root, rows[:1], p2="accept").exit_code == 0
     [row] = classified(root)
@@ -269,3 +285,24 @@ def test_an_accepted_correction_repeating_stage_1_does_not_block_a_gap_filling_p
         "Waldshut",
         "Laufenburg",
     )
+
+
+def test_rejecting_the_newest_proposal_does_not_revive_an_older_superseded_one(root):
+    via = [VIA, {**VIA, "name": "Dogern"}]
+    propose({"row_id": "1-2", "locations": via[:1]}, {"row_id": "1-2", "locations": via[1:]})
+    rows = export(root)
+    assert [row["proposal_id"] for row in rows] == ["2"]
+    assert review(root, rows, p2="reject").exit_code == 0
+    [row] = classified(root)
+    assert row["inferred_location_via"] == ""
+    assert export(root) == []
+
+
+def test_a_newer_proposal_for_an_accepted_column_is_a_conflict_even_if_stage_1_is_empty(root):
+    propose({"row_id": "1-2", "locations": [VIA]})
+    assert review(root, export(root), p1="accept").exit_code == 0
+    propose({"row_id": "1-2", "locations": [{**VIA, "name": "Dogern"}]})
+    [row] = classified(root)
+    assert row["inferred_location_via"] == "Laufenburg"
+    assert "llm_proposal_conflict" in row["inferred_flags"].split(",")
+    assert [(item["proposal_id"], item["reason"]) for item in export(root)] == [("2", "conflict")]

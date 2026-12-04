@@ -20,7 +20,7 @@ from typing import Iterator
 # formats the code parses. New documents, tables, reviews and outputs never bump
 # it. connect() never upgrades a database; `nap-tool upgrade` (database/upgrade.py)
 # applies a step's changes and then sets the new user_version.
-DB_VERSION = 26
+DB_VERSION = 27
 TABLE_TYPE_GRID_MEASURES = 1
 TABLE_TYPE_REGIONAL_SCENARIO_PARAMETERS = 2
 # Measure lists in the standard XLSX template (NAP 2026 onwards). The round belongs to the

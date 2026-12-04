@@ -35,6 +35,7 @@ from .proposals import (
     STAGE1_LOCATIONS,
     ProposalLine,
     audit_sample,
+    column_groups,
     input_sha256,
     pick_proposals,
     quote_error,
@@ -58,6 +59,7 @@ REVIEW_COLUMNS = [
     *SOURCE_FIELDS,
     "stage1_location",
     "proposal",
+    "quote",
     "candidate",
     "decision",
 ]
@@ -283,21 +285,22 @@ def inputs(
 
 
 def load_proposals(connection: sqlite3.Connection) -> dict[str, list[dict]]:
-    """Read every proposal with status `proposed` or `accepted` and its locations.
+    """Read every proposal and its locations; rejected ones only supersede (ADR-0009).
 
     Args:
         connection: Open metadata database.
 
     Returns:
-        Proposals by row id, oldest first, each with `id`, `status`, `input_sha256` and
-        `locations` (`role`, `name`, `kind`, `candidate`) in submission order.
+        Proposals by row id, oldest created first, each with `id`, `status`, `input_sha256` and
+        `locations` (`role`, `name`, `kind`, `candidate`, `quote`) in submission order.
     """
     proposals: dict[int, dict] = {}
     by_row: dict[str, list[dict]] = {}
     for row in connection.execute(
-        "SELECT p.id, p.row_id, p.status, p.input_sha256, l.role, l.name, l.kind, l.candidate "
+        "SELECT p.id, p.row_id, p.status, p.input_sha256, l.role, l.name, l.kind, l.candidate, "
+        "l.evidence_quote "
         "FROM proposal p JOIN proposal_location l ON l.proposal_id = p.id "
-        "WHERE p.status IN ('proposed', 'accepted') ORDER BY p.id, l.id"
+        "ORDER BY p.created_at, p.id, l.id"
     ):
         if row["id"] not in proposals:
             proposals[row["id"]] = dict(
@@ -305,7 +308,13 @@ def load_proposals(connection: sqlite3.Connection) -> dict[str, list[dict]]:
             )
             by_row.setdefault(row["row_id"], []).append(proposals[row["id"]])
         proposals[row["id"]]["locations"].append(
-            dict(role=row["role"], name=row["name"], kind=row["kind"], candidate=row["candidate"])
+            dict(
+                role=row["role"],
+                name=row["name"],
+                kind=row["kind"],
+                candidate=row["candidate"],
+                quote=row["evidence_quote"],
+            )
         )
     return by_row
 
@@ -556,6 +565,8 @@ def add_proposals(
 ) -> list[dict]:
     """Check proposal JSON lines and store each passing one as `proposed` (ADR-0008).
 
+    A line becomes one proposal per location column it fills (ADR-0009).
+
     Args:
         root: Data repository root.
         records: Records with stable field keys, by row id.
@@ -565,7 +576,7 @@ def add_proposals(
 
     Returns:
         One report per non-blank line: its line number, row id and status, with the
-        proposal id if stored or the reason if rejected.
+        proposal ids if stored or the reason if rejected.
     """
     report = []
     created_at = now()
@@ -588,28 +599,33 @@ def add_proposals(
                     dict(line=number, row_id=proposal.row_id, status="rejected", reason=reason)
                 )
                 continue
-            proposal_id = db.execute(
-                "INSERT INTO proposal(row_id,input_sha256,model,skill_version,created_at) "
-                "VALUES (?,?,?,?,?)",
-                (proposal.row_id, input_sha256(record), model, skill_version, created_at),
-            ).lastrowid
-            _insert_locations(
-                db,
-                proposal_id,
-                [
-                    (
-                        location.role,
-                        location.name,
-                        location.kind,
-                        location.evidence.field,
-                        location.evidence.quote,
-                        location.candidate,
-                    )
-                    for location in proposal.locations
-                ],
-            )
+            proposal_ids = []
+            for locations in column_groups(proposal.locations).values():
+                proposal_id = db.execute(
+                    "INSERT INTO proposal(row_id,input_sha256,model,skill_version,created_at) "
+                    "VALUES (?,?,?,?,?)",
+                    (proposal.row_id, input_sha256(record), model, skill_version, created_at),
+                ).lastrowid
+                _insert_locations(
+                    db,
+                    proposal_id,
+                    [
+                        (
+                            location.role,
+                            location.name,
+                            location.kind,
+                            location.evidence.field,
+                            location.evidence.quote,
+                            location.candidate,
+                        )
+                        for location in locations
+                    ],
+                )
+                proposal_ids.append(proposal_id)
             report.append(
-                dict(line=number, row_id=proposal.row_id, status="stored", proposal_id=proposal_id)
+                dict(
+                    line=number, row_id=proposal.row_id, status="stored", proposal_ids=proposal_ids
+                )
             )
     return report
 
@@ -640,11 +656,13 @@ def review_rows(
     for out, record in zip(result.rows, with_field_keys(result.rows, mapping)):
         flags = set(out["inferred_flags"].split(LIST_SEPARATOR))
         proposals = state["proposals"].get(out["row_id"], [])
-        proposal, conflicts = pick_proposals(record, out, flags, proposals)
+        picked, conflicts = pick_proposals(record, out, flags, proposals)
         review += [_review_row(record, conflict, "conflict") for conflict in conflicts]
-        if proposal is not None and proposal["status"] == "proposed":
-            kind = proposal["locations"][0]["kind"]
-            auto.append((record.get("dso_slug", ""), kind, _review_row(record, proposal, "audit")))
+        for proposal in picked:
+            if proposal["status"] == "proposed":
+                kind = proposal["locations"][0]["kind"]
+                row = _review_row(record, proposal, "audit")
+                auto.append((record.get("dso_slug", ""), kind, row))
     return review + audit_sample(auto)
 
 
@@ -664,6 +682,8 @@ def _review_row(record: dict[str, str], proposal: dict, reason: str) -> dict:
         proposal="; ".join(
             f"{location['role']}: {location['name']} ({location['kind']})" for location in locations
         ),
+        # Several only for a via proposal, in the order of its names.
+        quote="; ".join(location["quote"] for location in locations),
         candidate="; ".join(location["candidate"] or "" for location in locations),
         decision="",
     )

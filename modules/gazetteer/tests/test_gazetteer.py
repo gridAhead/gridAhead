@@ -111,3 +111,95 @@ def test_mastr_operators_read_utf16_and_keep_only_operators_with_bnr():
     rows = download.mastr_operators(io.BytesIO(xml.encode("utf-16")))
 
     assert rows == [("SNB900000000001", "10000001", "Netze Eins")]
+
+
+def write_codes(data_dir, *rows: str) -> None:
+    (data_dir / "station_codes.csv").write_text(
+        "dso_mastr_nr,code,name,evidence,confirmed\n" + "".join(f"{row}\n" for row in rows),
+        encoding="utf-8",
+    )
+
+
+def test_a_confirmed_station_code_returns_every_entry_of_its_name(built, capsys):
+    write_codes(
+        built,
+        f"{DSO_1},HOFE,Hochfeld,NAP p. 3,yes",
+        f"{DSO_1},ALBB,Albbruck,inferred,",
+        f"{DSO_2},HOFE,Fernau,NAP p. 9,yes",
+    )
+    hofe, albb = match(capsys, "--dso", DSO_1, "HOFE", "ALBB")
+
+    assert hofe["station_code"] == {"code": "HOFE", "name": "Hochfeld"}
+    assert hofe["candidates"] == [
+        {
+            "name": "Umspannwerk Hochfeld",
+            "kind": "station",
+            "source": "osm",
+            "score": 100,
+            "ref": "way/11",
+            "municipality": "Gemeinde A",
+            "district": "Kreis Eins",
+            "operator": "Netze Eins",
+            "voltage": "110000;20000",
+        }
+    ]
+    # An unconfirmed code is not resolved.
+    assert "station_code" not in albb
+
+
+def test_a_station_code_without_gazetteer_entry_returns_its_name(built, capsys):
+    write_codes(built, f"{DSO_1},KROL,Krohnstieg,inferred,yes")
+    [krol] = match(capsys, "--dso", DSO_1, "KROL")
+
+    assert krol["candidates"] == [
+        {"name": "Krohnstieg", "kind": "station", "source": "station_code", "score": 100}
+    ]
+
+
+def test_station_codes_are_case_sensitive(built, capsys):
+    """A code such as WEST must not swallow the qualifier "West"."""
+    write_codes(built, f"{DSO_1},HOFE,Hochfeld,NAP p. 3,yes")
+    [result] = match(capsys, "--dso", DSO_1, "hofe")
+
+    assert "station_code" not in result
+
+
+@pytest.mark.parametrize(
+    "rows,message",
+    [
+        (
+            (f"{DSO_1},HOFE,Hochfeld,,yes", f"{DSO_1},HOFE,Hofen,,"),
+            "line 3: duplicate code HOFE for DSO",
+        ),
+        ((f"{DSO_1},HOFE,Hochfeld,,ja",), "line 2: confirmed must be yes or empty"),
+        ((f"{DSO_1},,Hochfeld,,yes",), "line 2: dso_mastr_nr, code and name are required"),
+        ((f"{DSO_1},HOFE,Hochfeld,,yes,",), "line 2: more values than columns"),
+    ],
+)
+def test_codes_check_names_the_first_invalid_line(built, rows, message):
+    write_codes(built, *rows)
+    with pytest.raises(SystemExit) as error:
+        gazetteer.main(["codes", "check"])
+
+    assert message in str(error.value)
+
+
+def test_codes_check_counts_confirmed_codes_per_dso(built, capsys):
+    write_codes(
+        built,
+        f"{DSO_1},HOFE,Hochfeld,NAP p. 3,yes",
+        f"{DSO_1},ALBB,Albbruck,inferred,",
+        f"{DSO_2},HOFE,Fernau,NAP p. 9,yes",
+    )
+    gazetteer.main(["codes", "check"])
+
+    assert capsys.readouterr().out.splitlines() == [
+        f"{DSO_1}: 1 of 2 codes confirmed",
+        f"{DSO_2}: 1 of 1 codes confirmed",
+    ]
+
+
+def test_match_without_station_code_list_works_as_before(built, capsys):
+    [result] = match(capsys, "--dso", DSO_1, "-n", "1", "HOFE")
+
+    assert "station_code" not in result

@@ -159,13 +159,18 @@ A voltage level or transformation level of the grid: EHV, EHV/HV, HV, HV/MV, MV,
 _Source term_: Netzebene, Spannungsebene
 
 **Proposal**:
-A value suggested by an AI for a record's classification, with a verbatim quote from the
-source as evidence, that takes effect only after automatic checks or human review.
+A value suggested by an AI for one attribute of a record's classification (e.g. its start
+location), with a verbatim quote from the source as evidence, that takes effect only after
+automatic checks or human review. Each attribute of a record is proposed, checked and reviewed
+on its own.
 _Avoid_: suggestion, AI result, reading
 
 **Conflicting proposal**:
 A proposal that would replace a location found by the stage-1 rules with a different name;
 it takes effect only after a human accepts it.
+
+**Superseded proposal**:
+An unreviewed proposal replaced by a newer proposal for the same attribute of the same record.
 
 **Stale proposal**:
 A proposal whose record's source text changed after it was made.
@@ -203,6 +208,12 @@ _Avoid_: plant, site
 **Plant**:
 A named power plant, e.g. a wind farm, solar park or thermal power station.
 _Avoid_: station, generator
+
+**Station code**:
+A DSO's short identifier for one of its stations, as used in its NAP, e.g. JENF for Jenfeld.
+A code means something only together with its DSO: two DSOs may use the same code for
+different stations.
+_Avoid_: abbreviation, Kürzel (for the identifier)
 
 **Candidate**:
 One gazetteer entry returned as a possible spelling or identity of a queried name.

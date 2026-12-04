@@ -303,6 +303,43 @@ def _proposal_tables(root: Path) -> dict[str, int]:
     return {"proposal_tables": 2}
 
 
+def _proposals_per_column(root: Path) -> dict[str, int]:
+    """DB_VERSION 26 -> 27: split proposals into one per location column (ADR-0009).
+
+    The first column keeps the proposal; each further one becomes a copy with the same
+    row, hash, model, status and times. Safe to rerun.
+    """
+    # Snapshot of the role -> column mapping at DB_VERSION 27, so later changes leave
+    # this step as it was.
+    columns = {"start": "start", "site": "start", "area": "start", "end": "end", "via": "via"}
+    split = 0
+    with closing(sqlite3.connect(root / "nap_tool.sqlite")) as connection, connection:
+        connection.row_factory = sqlite3.Row
+        locations: dict[int, list[dict]] = {}
+        for row in connection.execute(
+            "SELECT id, proposal_id, role FROM proposal_location ORDER BY id"
+        ):
+            locations.setdefault(row["proposal_id"], []).append(dict(row))
+        for proposal_id, items in locations.items():
+            by_column: dict[str, list[dict]] = {}
+            for item in items:
+                by_column.setdefault(columns[item["role"]], []).append(item)
+            groups = list(by_column.values())
+            for group in groups[1:]:
+                copy = connection.execute(
+                    "INSERT INTO proposal(row_id,input_sha256,model,skill_version,created_at,"
+                    "status,reviewed_at) SELECT row_id,input_sha256,model,skill_version,"
+                    "created_at,status,reviewed_at FROM proposal WHERE id=?",
+                    (proposal_id,),
+                ).lastrowid
+                connection.executemany(
+                    "UPDATE proposal_location SET proposal_id=? WHERE id=?",
+                    [(copy, location["id"]) for location in group],
+                )
+            split += len(groups) > 1
+    return {"proposals_split": split}
+
+
 UPGRADES: dict[int, Callable[[Path], dict[str, int]]] = {
     20: _classification_pointers,
     21: _compact_sheet_column,
@@ -310,4 +347,5 @@ UPGRADES: dict[int, Callable[[Path], dict[str, int]]] = {
     23: _extraction_artifacts,
     24: _xlsx_slots,
     25: _proposal_tables,
+    26: _proposals_per_column,
 }

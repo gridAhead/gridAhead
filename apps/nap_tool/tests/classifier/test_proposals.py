@@ -79,7 +79,7 @@ def propose(*records: dict | str) -> list[dict]:
 
 def test_add_stores_a_valid_proposal_and_reports_it_stored(root):
     report = propose({"row_id": "1-2", "locations": [ALBBRUCK]})
-    assert report == [{"line": 1, "row_id": "1-2", "status": "stored", "proposal_id": 1}]
+    assert report == [{"line": 1, "row_id": "1-2", "status": "stored", "proposal_ids": [1]}]
     with connect(root / "nap_tool.sqlite") as db:
         stored = dict(db.execute("SELECT * FROM proposal").fetchone())
         location = dict(db.execute("SELECT * FROM proposal_location").fetchone())
@@ -100,6 +100,27 @@ def test_add_stores_a_valid_proposal_and_reports_it_stored(root):
         "evidence_quote": "uw  albbruck",
         "candidate": "node/123456",
     }
+
+
+def test_add_stores_one_proposal_per_location_column_keeping_via_names_together(root):
+    """ADR-0009: a line's locations are split by column; `site` fills the start column."""
+    site = {**ALBBRUCK, "role": "site"}
+    via = [{**ALBBRUCK, "role": "via", "name": name} for name in ("Dogern", "Laufenburg")]
+    end = {**ALBBRUCK, "role": "end", "name": "Waldshut"}
+    report = propose({"row_id": "1-2", "locations": [via[0], site, end, via[1]]})
+    assert report == [{"line": 1, "row_id": "1-2", "status": "stored", "proposal_ids": [1, 2, 3]}]
+    with connect(root / "nap_tool.sqlite") as db:
+        rows = db.execute(
+            "SELECT p.id, p.row_id, p.input_sha256, p.model, l.role, l.name FROM proposal p "
+            "JOIN proposal_location l ON l.proposal_id = p.id ORDER BY l.id"
+        ).fetchall()
+    assert [(row["id"], row["role"], row["name"]) for row in rows] == [
+        (1, "via", "Dogern"),
+        (1, "via", "Laufenburg"),
+        (2, "site", "Albbruck"),
+        (3, "end", "Waldshut"),
+    ]
+    assert len({(row["row_id"], row["input_sha256"], row["model"]) for row in rows}) == 1
 
 
 def stored_proposals(root: Path) -> list[tuple[int, str]]:
@@ -125,7 +146,7 @@ def test_add_rejects_a_proposal_with_a_reason_and_stores_nothing_for_it(root, pr
     report = propose(proposal, valid)
     assert report == [
         {"line": 1, "row_id": proposal["row_id"], "status": "rejected", "reason": reason},
-        {"line": 2, "row_id": "1-2", "status": "stored", "proposal_id": 1},
+        {"line": 2, "row_id": "1-2", "status": "stored", "proposal_ids": [1]},
     ]
     assert stored_proposals(root) == [(1, "1-2")]
 
@@ -203,12 +224,33 @@ def test_a_proposal_that_would_replace_a_stage_1_location_is_flagged_and_not_app
         "Albbruck",
         "Waldshut",
     )
+    end = {**ALBBRUCK, "role": "end", "name": "Waldshut-Tiengen"}
+    propose({"row_id": "1-2", "locations": [end]})
+    [after] = classified(root)
+    assert "llm_proposal_conflict" in after["inferred_flags"].split(",")
+    assert {key for key in before if before[key] != after[key]} == {"inferred_flags"}
+
+
+def test_a_gap_filling_column_applies_while_another_column_of_the_line_conflicts(repository, root):
+    """ADR-0009: the via of a line fills its gap; the end that replaces stage 1 waits."""
+    set_source(repository, **{"Maßnahme": "Neubau 110 kV Leitung Albbruck - Waldshut"})
     via = {**ALBBRUCK, "role": "via", "name": "Laufenburg"}
     end = {**ALBBRUCK, "role": "end", "name": "Waldshut-Tiengen"}
     propose({"row_id": "1-2", "locations": [via, end]})
     [after] = classified(root)
-    assert "llm_proposal_conflict" in after["inferred_flags"].split(",")
-    assert {key for key in before if before[key] != after[key]} == {"inferred_flags"}
+    assert (after["inferred_location_end"], after["inferred_location_via"]) == (
+        "Waldshut",
+        "Laufenburg",
+    )
+    flags = set(after["inferred_flags"].split(","))
+    assert {"llm_proposal_conflict", "location_source:llm_proposal"} <= flags
+
+
+def test_the_newest_unreviewed_proposal_of_a_column_supersedes_older_ones(root):
+    propose({"row_id": "1-2", "locations": [ALBBRUCK]})
+    propose({"row_id": "1-2", "locations": [{**ALBBRUCK, "name": "Albbruck Nord"}]})
+    [row] = classified(root)
+    assert row["inferred_location_start"] == "Albbruck Nord"
 
 
 def test_a_proposal_repeating_the_stage_1_location_is_no_conflict_and_changes_nothing(
@@ -420,3 +462,19 @@ def test_rows_reads_the_current_source_text_like_propose_add(repository, root):
     assert package["measure_description"] == "Kabel zum UW Albbruck"
     propose({"row_id": "1-2", "locations": [ALBBRUCK]})
     assert rows() == []
+
+
+def test_newest_means_latest_created_not_highest_id(root):
+    """Upgrade copies (ADR-0009) get new ids but keep their creation time."""
+    propose({"row_id": "1-2", "locations": [ALBBRUCK]})
+    with connect(root / "nap_tool.sqlite") as db:
+        db.execute(
+            "INSERT INTO proposal(row_id,input_sha256,model,skill_version,created_at) "
+            "SELECT row_id,input_sha256,model,skill_version,'2000-01-01' FROM proposal"
+        )
+        db.execute(
+            "INSERT INTO proposal_location(proposal_id,role,name,kind,evidence_field,"
+            "evidence_quote) VALUES (2,'start','Alt','substation','upstream_grid_node','UW')"
+        )
+    [row] = classified(root)
+    assert row["inferred_location_start"] == "Albbruck"
