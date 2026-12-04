@@ -35,6 +35,8 @@ SCHEMA_FINGERPRINTS = {
     # 23: document.source_publication_status.
     23: "7f983bf0fac659067b352956ef954bd3f31a706c11965846ba9ea923782a7cf7",
     24: "9df846c4eaa9f67dbb5fc1e28a83070a7d8dfd3a258c7da3c133eb69f0305f9a",
+    # 25: document.source_type and the seeded XLSX measure table type (#31).
+    25: "62d6e7b716ef1d2d9480a2e8a8071c2b85f6177c42d43481f81e88bb96145a79",
 }
 
 NEWER = (DB_VERSION + 1, "update nap_tool")

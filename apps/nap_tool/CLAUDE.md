@@ -37,7 +37,8 @@ Coding standards: `CODING_STANDARDS.md`.
   for `ß`.
 - Before working on NAP 2026 data, record keys, asset codes or validation, read
   `../docs/content/docs/nap-tool/nap-2026.md`.
-- `extract` offers only docling and llmPDF; `comparator/` and `database_ui/` are stale.
+- `extract` offers docling and llmPDF for PDF reports and `xlsx` for workbooks; `comparator/` and
+  `database_ui/` are stale.
 
 ## Guardrails
 

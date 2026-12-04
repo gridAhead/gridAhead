@@ -4,11 +4,12 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-"""Discovery and PDF download CLI commands."""
+"""Discovery and download CLI commands."""
 
 from __future__ import annotations
 
 import sys
+from collections import Counter
 from pathlib import Path
 from urllib.error import URLError
 
@@ -17,6 +18,7 @@ import typer
 from nap_tool.config import load_providers
 from nap_tool.data import data_dir
 from nap_tool.database.repository import (
+    XLSX_SOURCE_TYPES,
     Candidate,
     create_download_run,
     documents_for_download,
@@ -27,7 +29,7 @@ from nap_tool.downloader.sources import (
     _read_url,
     discover_configured,
     discover_vnbdigital,
-    download_vnbdigital_pdf,
+    download_vnbdigital_file,
 )
 from nap_tool.dso_identifiers import sync_dso_identifiers
 
@@ -37,7 +39,8 @@ def discover(
     document: str | None = typer.Option(None, "--document", help="Exact document title"),
     config_path: Path = typer.Option(Path("config/providers.yaml"), help="Provider registry"),
 ) -> None:
-    """Register all source documents without downloading PDFs.
+    """Register the newest report, measure list and compact sheet of each DSO, without
+    downloading them.
 
     Args:
         dso: Optional DSO slug.
@@ -63,6 +66,7 @@ def discover(
                         version=item["version"],
                         nap_year=item["nap_year"],
                         source_publication_status=item["source_publication_status"],
+                        source_type=item["source_type"],
                     )
                 )
         for configured in config.providers:
@@ -85,7 +89,12 @@ def discover(
     except (RuntimeError, ValueError, OSError) as exc:
         typer.echo(f"Discovery failed: {exc}", err=True)
         raise typer.Exit(code=1) from exc
-    typer.echo(f"Discovered {len(candidates)} document(s): {created} new, {known} known")
+    slots = Counter(item.source_type for item in candidates)
+    typer.echo(
+        f"Discovered {len(candidates)} document(s) ({slots['report']} reports, "
+        f"{slots['measures']} measure lists, {slots['compact']} compact sheets): "
+        f"{created} new, {known} known"
+    )
     try:
         result = sync_dso_identifiers(root / "nap_tool.sqlite")
         typer.echo(f"DSO identifiers: {result}")
@@ -106,7 +115,7 @@ def sync_identifiers() -> None:
 def download(
     dso: str | None = typer.Option(None, "--dso", help="DSO slug"),
     document: str | None = typer.Option(None, "--document", help="Exact title or document ID"),
-    force: bool = typer.Option(False, "--force", help="Refresh already downloaded PDFs"),
+    force: bool = typer.Option(False, "--force", help="Refresh already downloaded files"),
 ) -> None:
     """Download pending source documents.
 
@@ -126,12 +135,13 @@ def download(
         return
     run_id = create_download_run(root / "nap_tool.sqlite", " ".join(sys.argv))
     failures = 0
+    spreadsheets = 0
     for row in rows:
         try:
             if row["source_url"] is None:
                 raise ValueError("Document has no download URL")
             content = (
-                download_vnbdigital_pdf(row["source_url"])
+                download_vnbdigital_file(row["source_url"], row["source_type"])
                 if row["source"] == "vnbdigital"
                 else _read_url(row["source_url"])
             )
@@ -140,8 +150,14 @@ def download(
             )
             action = "downloaded" if created else "already stored"
             typer.echo(f"[{row['slug']}] document #{document_id}: {action}")
+            if created and row["source_type"] in XLSX_SOURCE_TYPES:
+                spreadsheets += 1
         except (RuntimeError, ValueError, OSError) as exc:
             failures += 1
             typer.echo(f"[{row['slug']}] document #{row['id']} failed: {exc}", err=True)
+    if spreadsheets:
+        typer.echo(
+            f"{spreadsheets} XLSX document(s) downloaded; run `nap-tool extract --tool xlsx`"
+        )
     if failures:
         raise typer.Exit(code=1)

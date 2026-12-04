@@ -20,15 +20,23 @@ from typing import Iterator
 # formats the code parses. New documents, tables, reviews and outputs never bump
 # it. connect() never upgrades a database; `nap-tool upgrade` (database/upgrade.py)
 # applies a step's changes and then sets the new user_version.
-DB_VERSION = 24
+DB_VERSION = 25
 TABLE_TYPE_GRID_MEASURES = 1
 TABLE_TYPE_REGIONAL_SCENARIO_PARAMETERS = 2
+# Measure lists in the standard XLSX template (NAP 2026 onwards). The round belongs to the
+# set, not to the type, so later rounds with the same template reuse it.
+TABLE_TYPE_XLSX_MEASURES = 3
+TABLE_TYPE_XLSX_MEASURES_NAME = "Maßnahmentabelle (XLSX-Vorlage)"
+# VNBdigital upload slot of a document: the PDF report, the XLSX measure list or the XLSX
+# compact sheet. NULL for documents that are no slot (Markdown conversions).
+SOURCE_TYPES = ("report", "measures", "compact")
 TYPE_SCHEMA = """
 CREATE TABLE IF NOT EXISTS table_type (
     id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE COLLATE NOCASE
 );
 INSERT OR IGNORE INTO table_type(id,name) VALUES
-    (1, 'Maßnahmentabelle'), (2, 'Regionale Szenarioparameter');
+    (1, 'Maßnahmentabelle'), (2, 'Regionale Szenarioparameter'),
+    (3, 'Maßnahmentabelle (XLSX-Vorlage)');
 """
 CLASSIFICATION_SCHEMA = """
 CREATE TABLE IF NOT EXISTS extract_table_type (
@@ -111,6 +119,7 @@ CREATE TABLE IF NOT EXISTS document (
     title TEXT NOT NULL, source_document_id TEXT, hash TEXT, source_url TEXT,
     source TEXT NOT NULL, version TEXT, current_to TEXT, file_path TEXT,
     source_publication_status TEXT,
+    source_type TEXT CHECK (source_type IN ('report', 'measures', 'compact')),
     nap_year INTEGER CHECK (nap_year BETWEEN 2000 AND 2100),
     is_selected INTEGER NOT NULL DEFAULT 1 CHECK (is_selected IN (0, 1)),
     is_compact_sheet INTEGER NOT NULL DEFAULT 0 CHECK (is_compact_sheet IN (0, 1)),

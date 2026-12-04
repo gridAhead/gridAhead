@@ -20,8 +20,8 @@ It turns the published documents into one reviewed, harmonized and classified me
 
 The commands follow that shape:
 
-1. **Register and download.** `discover` records the documents currently on VNBdigital and does not fetch the files. `download` stores the PDFs. `sync-dso-identifiers` fills missing operator identifiers from the public Marktstammdatenregister and the BDEW registry. The 2026 spreadsheet measure lists, and the Markdown conversions of the PDF reports, were loaded by import scripts. `extract` does not read those files.
-2. **Extract tables.** `extract` reads a downloaded PDF with docling, which runs locally, or with llmPDF. Each result is one extracted table and can be assigned a table type, such as a measure list. LlamaParse is an optional paid extra and is separate from those two tools.
+1. **Register and download.** `discover` records the documents currently on VNBdigital (PDF report, XLSX measure list and XLSX compact sheet) and does not fetch the files. `download` stores them. `sync-dso-identifiers` fills missing operator identifiers from the public Marktstammdatenregister and the BDEW registry. The Markdown conversions of the PDF reports were loaded by import scripts, as were the first 2026 spreadsheets.
+2. **Extract tables.** `extract` reads a downloaded PDF with docling, which runs locally, or with llmPDF, and an XLSX workbook with the `xlsx` tool. Each result is one extracted table and can be assigned a table type, such as a measure list; `xlsx` types and cleans measure tables itself. LlamaParse is an optional paid extra and is separate from those tools.
 3. **Review and clean.** `nap-tool ui` serves the review UI, starting at `/ui/overview`. A reviewer confirms an extracted table, then a cleaned copy. Cleaning types the columns, normalizes units, and drops the rows the reviewer has marked.
 4. **Harmonize.** A set is the scope: one table type, a choice of operators, and a choice of NAP rounds. A scheme maps source columns onto one list of target fields and can be reused across sets. One set and one scheme produce one harmonized table.
 5. **Classify.** `classify` reads a harmonized grid-measure table and adds derived columns: record type, asset type, grid level, location, and a quality grade. The source columns stay as they are. Rules live in `config/classify.yaml`, and a single-year set picks up `config/classify_<year>.yaml`. See [Classification](/docs/nap-tool/classification).
@@ -53,8 +53,9 @@ Run commands via `uv run`. They read and write the nap_data repository set in
 `NAP_DATA_DIR` (see `.env.example`):
 
 ```bash
-uv run nap-tool discover      # register the NAP reports VNBdigital publishes
-uv run nap-tool download      # fetch the PDFs of registered documents
+uv run nap-tool discover      # register the NAP files VNBdigital publishes
+uv run nap-tool download      # fetch the registered files
+uv run nap-tool extract --tool xlsx
 uv run nap-tool extract --tool docling
 uv run nap-tool extract --tool llmPDF
 uv run nap-tool ui            # review tables in the browser
@@ -84,11 +85,13 @@ src/nap_tool/
   data.py                   # paths and content-addressed writes in nap_data
   downloader/               # `discover`, `download`, `sync-dso-identifiers`
   extractor/
-    commands.py             # `extract` subcommand (docling or llmPDF)
+    commands.py             # `extract` subcommand (docling, llmPDF or xlsx)
+    spreadsheet.py          # types, cleans and marks the sheets `xlsx` extracted
     models.py               # shared extraction metadata contract
     tools/
       docling_tool.py       # local, free; struggles with image-only tables
       llmpdf_tool.py        # adapter for the published llmPDF package
+      xlsx_tool.py          # reads XLSX workbooks, one table per data sheet
       llamaparse_tool.py    # adapter for the paid LlamaParse tier; not wired into `extract`
   cleaning.py, harmonize.py # cleaning and harmonization logic used by the UI
   classifier/               # `classify` subcommand and rules
@@ -97,15 +100,33 @@ src/nap_tool/
 ```
 
 `discover` asks VNBdigital for each DSO's grid expansion documents and
-registers the newest NAP report per DSO in `nap_tool.sqlite`, without
-downloading it. It reports how many documents it found and how many are new; a
-registered document counts as known from then on, even before its PDF is
-downloaded. `download` fetches the PDF of each DSO's newest registered document
-if it has none yet, and stores it as `pdf/<slug>/<hash>.pdf`. Older documents
-without a file (history migrated from the legacy database, or reports superseded
-before download) are skipped; fetch one with `--document <id>`. Stored files are never
-overwritten, and the `document` table keeps every version. Extraction output
-stays unchanged by review; reviews and cleaning write new files next to it.
+registers the newest file of each upload slot per DSO in `nap_tool.sqlite`,
+without downloading it: the PDF report, the XLSX measure list and the XLSX
+compact sheet (`document.source_type` `report`, `measures`, `compact`). Within a
+slot the newest round wins, then a file not marked "ungültig", then the latest
+upload; FINAL only breaks ties, because DSOs have corrected a FINAL upload with a
+later DRAFT. VNBdigital's DRAFT/FINAL label is kept in
+`document.source_publication_status`. `discover` reports how many files it found
+per slot and how many are new; a registered document counts as known from then
+on, even before its file is downloaded.
+
+`download` fetches the file of each DSO's newest registered document per slot if
+it has none yet, checks that a report is a PDF and a measure list or compact
+sheet an XLSX, and stores it as `pdf/<slug>/<hash>.pdf` or
+`documents/<slug>/<hash>.xlsx`. A new file replaces the selected file of the same
+DSO, NAP round and slot, also a locally imported one, never the files of other
+slots or rounds. A deselected document loses its compact sheet mark, and a file
+from the compact slot becomes the DSO's compact sheet of the round, unless it
+lacks the compact sheet anchor while another selected workbook of the round has
+it (uploads swapped between the slots): then that workbook keeps or gets the
+mark. If the bytes
+are already stored for the DSO, nothing is stored again; a stored file without a
+VNBdigital ID (a local import) takes over the VNBdigital ID and URL, so the next
+`discover` knows it. Older documents without a file (history migrated from the
+legacy database, or files superseded before download) are skipped; fetch one
+with `--document <id>`. Stored files are never overwritten, and the `document`
+table keeps every version. Extraction output stays unchanged by review; reviews
+and cleaning write new files next to it.
 
 ## Table type settings
 
@@ -242,9 +263,11 @@ output layer.
 
 ## Extract tables
 
-`extract` accepts two tools, `docling` (the default, runs locally) and `llmPDF`:
+`extract` accepts three tools: `docling` (the default, runs locally) and `llmPDF`
+for PDF reports, `xlsx` for XLSX workbooks:
 
 ```bash
+uv run nap-tool extract --tool xlsx
 uv run nap-tool extract --tool docling
 uv run nap-tool extract --tool docling --dso avacon-netz-gmbh
 uv run nap-tool extract --tool llmPDF --dso avacon-netz-gmbh --pages 1,3-5
@@ -261,6 +284,20 @@ the database; it is never modified. Each run is stored as
 `extracted/<slug>/<hash>/<tool>/<run>/table_<nnn>.csv`, and llmPDF's native
 result is kept beside the tables in `native/`. A snapshot of the tool version and
 adapter code goes to `scripts/extract/<tool>/`.
+
+`xlsx` reads every data sheet of a workbook as one table with the values a user
+sees, so row and column numbers match Excel; helper sheets (`Vorblatt`,
+`Deckblatt`, dropdown and calculation sheets) are skipped and the empty template
+rows after the last measure are cut. It handles every selected XLSX document
+without an `xlsx` extraction. A sheet whose header row (within the first 60 rows)
+has a number or name column and a detail column such as `Projektkategorie` is a
+measure table: it gets the table type `Maßnahmentabelle (XLSX-Vorlage)` and a
+cleaned version with that header row and machine number format, so it enters its
+sets without a manual step. A workbook containing the compact sheet (`B1` starts
+with `Erwarteter Netzausbaubedarf bis 2045`) becomes the DSO's compact sheet if
+the round has none. `extract` names measure lists without a detected measure
+table, and the sets whose output is now stale; regenerate them in the UI, then
+classify.
 
 The LlamaParse adapter (`extractor/tools/llamaparse_tool.py`, extra `llamaparse`)
 is not wired into `extract` at the moment.
@@ -380,7 +417,7 @@ tables. Changing a Set’s filters invalidates its generated outputs.
 ## Data version
 
 `nap_tool.sqlite` carries the nap_data format version in `PRAGMA user_version`;
-this nap_tool expects `DB_VERSION = 24` (`src/nap_tool/database/schema.py`). Every
+this nap_tool expects `DB_VERSION = 25` (`src/nap_tool/database/schema.py`). Every
 database open refuses another version and says whether to update nap_tool or
 nap_data, and `nap-tool ui` prints the version on startup. `connect()` creates the
 schema in an empty file and never upgrades. If nap_data is older than this

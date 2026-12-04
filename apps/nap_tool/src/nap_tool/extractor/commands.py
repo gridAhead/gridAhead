@@ -4,7 +4,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-"""PDF table extraction CLI command."""
+"""Table extraction CLI command for PDF reports and XLSX workbooks."""
 
 from __future__ import annotations
 
@@ -23,29 +23,41 @@ from nap_tool.database.repository import (
     store_extraction,
     verify_document,
 )
-from nap_tool.extractor.tools import docling_tool, llmpdf_tool
+from nap_tool.extractor.spreadsheet import finish_extraction
+from nap_tool.extractor.tools import docling_tool, llmpdf_tool, xlsx_tool
 
-TOOLS = {"docling", "llmPDF"}
+TOOLS = {"docling", "llmPDF", "xlsx"}
+# Module and package recorded in the script snapshot of each tool.
+_SNAPSHOT = {
+    "docling": (docling_tool, "docling"),
+    "llmPDF": (llmpdf_tool, "llmPDF"),
+    "xlsx": (xlsx_tool, "openpyxl"),
+}
 
 
 def extract(
     dso: str | None = typer.Option(None, "--dso", help="DSO slug"),
     document: str | None = typer.Option(None, "--document", help="Exact title or document ID"),
-    tool: str = typer.Option("docling", "--tool", help="docling or llmPDF"),
+    tool: str = typer.Option(
+        "docling", "--tool", help="docling or llmPDF (PDF reports), xlsx (XLSX workbooks)"
+    ),
     force: bool = typer.Option(False, "--force", help="Create a new extraction version"),
     pages: str | None = typer.Option(None, "--pages", help="llmPDF page selection"),
 ) -> None:
     """Extract tables from downloaded, selected documents.
 
+    `xlsx` also types measure tables, creates their cleaned version and marks a workbook
+    with the compact sheet if the DSO has none for the round.
+
     Args:
         dso: Optional DSO slug.
         document: Optional exact document title or ID.
-        tool: PDF extraction tool.
+        tool: Extraction tool.
         force: Re-extract already processed documents.
         pages: Optional llmPDF page selection.
     """
     if tool not in TOOLS:
-        raise typer.BadParameter(f"Unknown tool {tool!r}; choose docling or llmPDF")
+        raise typer.BadParameter(f"Unknown tool {tool!r}; choose docling, llmPDF or xlsx")
     try:
         root = data_dir()
         rows = documents_for_extraction(root / "nap_tool.sqlite", dso, document, tool, force)
@@ -56,6 +68,7 @@ def extract(
         typer.echo("No documents to extract")
         return
     failures = 0
+    stale_sets: set[str] = set()
     for row in rows:
         try:
             pdf = verify_document(root, row)
@@ -65,6 +78,8 @@ def extract(
                 output = workspace / "output"
                 if tool == "docling":
                     docling_tool.extract(pdf, output, row["slug"], row["title"], row["hash"])
+                elif tool == "xlsx":
+                    xlsx_tool.extract(pdf, output, row["slug"], row["title"], row["hash"])
                 else:
                     staged_pdf = workspace / "nap.pdf"
                     shutil.copy2(pdf, staged_pdf)
@@ -80,18 +95,36 @@ def extract(
                     script_path,
                     script_hash,
                 )
-            typer.echo(f"[{row['slug']}] document #{row['id']}: {count} table(s)")
+                spreadsheet = (
+                    finish_extraction(root / "nap_tool.sqlite", root, row["id"], output)
+                    if tool == "xlsx" and count
+                    else None
+                )
+            message = f"[{row['slug']}] document #{row['id']}: {count} table(s)"
+            if spreadsheet is not None:
+                message += f", {spreadsheet.measure_tables} measure table(s) cleaned"
+                if spreadsheet.compact_sheet_marked:
+                    message += ", marked as compact sheet"
+                stale_sets.update(spreadsheet.sets)
+            typer.echo(message)
+            if spreadsheet is not None and spreadsheet.missing_measure_table:
+                typer.echo(
+                    f"[{row['slug']}] document #{row['id']}: no measure table found; "
+                    "check the sheets in the UI",
+                    err=True,
+                )
         except (RuntimeError, ValueError, OSError, ImportError) as exc:
             failures += 1
             typer.echo(f"[{row['slug']}] document #{row['id']} failed: {exc}", err=True)
+    for name in sorted(stale_sets):
+        typer.echo(f"Set {name!r}: output stale; regenerate it in the UI, then classify")
     if failures:
         raise typer.Exit(code=1)
 
 
 def _snapshot_tool(root: Path, tool: str, pages: str | None) -> tuple[str, str]:
     """Save the adapter code and dependency version for reproducibility."""
-    module = docling_tool if tool == "docling" else llmpdf_tool
-    package = "docling" if tool == "docling" else "llmPDF"
+    module, package = _SNAPSHOT[tool]
     try:
         version = importlib.metadata.version(package)
     except importlib.metadata.PackageNotFoundError:

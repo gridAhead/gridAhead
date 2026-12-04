@@ -62,7 +62,7 @@ def is_grid_measure_type(connection: sqlite3.Connection, table_type_id: int) -> 
 
     Returns:
         True for the built-in grid-measure type and for types named like it,
-        for example "Maßnahmentabelle 2026".
+        for example "Maßnahmentabelle (XLSX-Vorlage)".
     """
     if table_type_id == TABLE_TYPE_GRID_MEASURES:
         return True
