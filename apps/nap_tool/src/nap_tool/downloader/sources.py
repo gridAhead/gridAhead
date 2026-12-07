@@ -35,6 +35,8 @@ class NAPCandidate(TypedDict):
     source_url: str
     version: str | None
     nap_year: int | None
+    source_publication_status: str | None
+    source_type: str
 
 
 class _LinkParser(HTMLParser):
@@ -98,7 +100,7 @@ def download_provider(provider: Provider, hub: HubConfig | None, raw_dir: Path) 
 def discover_vnbdigital(
     config: VnbDigitalConfig, provider_slug: str | None = None
 ) -> list[NAPCandidate]:
-    """Discover each provider's newest NAP from VNBdigital.
+    """Discover each provider's newest NAP report, measure list and compact sheet.
 
     Args:
         config: VNBdigital endpoint configuration.
@@ -130,15 +132,32 @@ def download_vnbdigital_pdf(source_url: str) -> bytes:
     Raises:
         RuntimeError: If the request fails or does not return a PDF.
     """
+    return download_vnbdigital_file(source_url, "report")
 
+
+def download_vnbdigital_file(source_url: str, source_type: str | None) -> bytes:
+    """Download one VNBdigital file and check it matches its upload slot.
+
+    Args:
+        source_url: Direct VNBdigital document URL.
+        source_type: Upload slot: `report` expects a PDF, `measures` and `compact` an XLSX.
+
+    Returns:
+        Downloaded bytes.
+
+    Raises:
+        RuntimeError: If the request fails or the content does not match the slot.
+    """
+    kind = "XLSX" if source_type in XLSX_SOURCE_TYPES else "PDF"
     try:
         data = _read_url(source_url)
     except OSError as exc:
-        raise RuntimeError(f"Failed to download PDF: {exc.__class__.__name__}") from exc
+        raise RuntimeError(f"Failed to download {kind}: {exc.__class__.__name__}") from exc
     if not data:
-        raise RuntimeError("Downloaded an empty PDF")
-    if not data.startswith(b"%PDF"):
-        raise RuntimeError("Expected a PDF but received a different response")
+        raise RuntimeError(f"Downloaded an empty {kind}")
+    if not data.startswith(XLSX_SIGNATURE if kind == "XLSX" else PDF_SIGNATURE):
+        article = "an" if kind == "XLSX" else "a"
+        raise RuntimeError(f"Expected {article} {kind} but received a different response")
     return data
 
 
@@ -245,12 +264,21 @@ query ($vnbId: ID!) {
   }
 }
 """
-# Upload slot of the NAP report (PDF); the other slots are XLSX measure lists.
+# VNBdigital upload slots (`metadata.type`) and the `document.source_type` they map to.
 NAP_REPORT_TYPE = "NETZAUSBAUPLAN"
+SOURCE_TYPES = {
+    NAP_REPORT_TYPE: "report",
+    "NETZAUSBAUPLAN_MASSNAHMEN": "measures",
+    "NETZAUSBAUPLAN_KOMPAKT": "compact",
+}
+XLSX_SOURCE_TYPES = frozenset({"measures", "compact"})
+PDF_SIGNATURE = b"%PDF"
+# XLSX is a ZIP container.
+XLSX_SIGNATURE = b"PK\x03\x04"
 
 
 def _latest_vnbdigital_candidates(graphql_url: str) -> list[NAPCandidate]:
-    """Query VNBdigital and select the newest NAP report of every NAP provider.
+    """Query VNBdigital and select every NAP provider's newest file of each upload slot.
 
     Raises:
         RuntimeError: If a request fails, or if providers offer the NAP service but
@@ -270,30 +298,43 @@ def _latest_vnbdigital_candidates(graphql_url: str) -> list[NAPCandidate]:
         documents = _graphql_data(graphql_url, _DOCUMENTS_QUERY, {"vnbId": provider_id}).get(
             "vnb_gridExpansionDocumentsExternal"
         )
-        reports = [item for item in documents or [] if _is_nap_report(item)]
-        if not reports:
-            continue
-        newest = max(reports, key=_report_score)
-        metadata = newest["metadata"]
-        published = metadata.get("publicationAt") or newest.get("uploadDate")
-        candidates.append(
-            {
-                "provider_name": provider_name,
-                "provider_slug": _provider_slug(provider_name),
-                "source_provider_id": provider_id,
-                "document_id": newest["_id"],
-                "document_name": str(metadata.get("filename") or metadata.get("title") or "NAP"),
-                "source_url": _with_preview(newest["url"]),
-                "version": _iso_timestamp(published) if isinstance(published, int) else None,
-                "nap_year": _nap_year(metadata),
-            }
-        )
-    if active and not candidates:
+        by_slot: dict[str, list[dict[str, object]]] = {}
+        for item in documents or []:
+            if _is_nap_document(item):
+                by_slot.setdefault(SOURCE_TYPES[item["metadata"]["type"]], []).append(item)
+        for source_type, files in by_slot.items():
+            newest = max(files, key=_report_score)
+            metadata = newest["metadata"]
+            status = metadata.get("version")
+            published = metadata.get("publicationAt") or newest.get("uploadDate")
+            candidates.append(
+                {
+                    "provider_name": provider_name,
+                    "provider_slug": _provider_slug(provider_name),
+                    "source_provider_id": provider_id,
+                    "document_id": newest["_id"],
+                    "document_name": str(
+                        metadata.get("filename") or metadata.get("title") or "NAP"
+                    ),
+                    "source_url": _with_preview(newest["url"]),
+                    "version": _iso_timestamp(published) if isinstance(published, int) else None,
+                    "nap_year": _nap_year(metadata),
+                    "source_publication_status": status
+                    if isinstance(status, str) and status.strip()
+                    else None,
+                    "source_type": source_type,
+                }
+            )
+    if active and not any(item["source_type"] == "report" for item in candidates):
         raise RuntimeError(
             f"VNBdigital lists {len(active)} providers with the NAP service but no NAP "
             "report; its API may have changed"
         )
-    return sorted(candidates, key=lambda item: item["provider_slug"])
+    slot_order = list(SOURCE_TYPES.values())
+    return sorted(
+        candidates,
+        key=lambda item: (item["provider_slug"], slot_order.index(item["source_type"])),
+    )
 
 
 def _graphql_data(
@@ -339,19 +380,23 @@ def _nap_service_active(provider: dict[str, object]) -> bool:
     )
 
 
-def _is_nap_report(document: object) -> bool:
+def _is_nap_document(document: object) -> bool:
     return (
         isinstance(document, dict)
         and isinstance(document.get("_id"), str)
         and isinstance(document.get("url"), str)
         and bool(document["url"])
         and isinstance(document.get("metadata"), dict)
-        and document["metadata"].get("type") == NAP_REPORT_TYPE
+        and document["metadata"].get("type") in SOURCE_TYPES
     )
 
 
-def _report_score(document: dict[str, object]) -> tuple[int, bool, bool, int]:
-    """Rank reports: newest round, then not marked invalid, then FINAL, then newest upload."""
+def _report_score(document: dict[str, object]) -> tuple[int, bool, int, bool]:
+    """Rank files of one slot: newest round, not marked invalid, newest upload, then FINAL.
+
+    The latest upload wins within a round: DSOs have uploaded a file as FINAL during the
+    consultation and corrected it with a later DRAFT. FINAL only breaks ties.
+    """
     metadata = document["metadata"]
     name = f"{metadata.get('filename') or ''} {metadata.get('title') or ''}".casefold()
     valid = not any(marker in name for marker in ("ungültig", "ungueltig"))
@@ -359,8 +404,8 @@ def _report_score(document: dict[str, object]) -> tuple[int, bool, bool, int]:
     return (
         _nap_year(metadata) or 0,
         valid,
-        metadata.get("version") == "FINAL",
         uploaded if isinstance(uploaded, int) else 0,
+        metadata.get("version") == "FINAL",
     )
 
 

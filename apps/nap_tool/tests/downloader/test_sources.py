@@ -43,7 +43,7 @@ WSW_DOCUMENTS = [
         1793995320000,
         "WSW-Netz-S-178_Bericht_nach_14d_EnWG_202610.31_Rev1-0_Abgabe.pdf",
     ),
-    # An XLSX slot uploaded after the report must not replace it.
+    # An XLSX slot is registered on its own and must not replace the report.
     _report(
         "6aee3a1f8834460c54fece70",
         "Netzausbauplan_2026",
@@ -85,8 +85,8 @@ def _provider(provider_id, name, nap_active=True):
     }
 
 
-def test_latest_vnbdigital_candidates_selects_the_newest_report(monkeypatch) -> None:
-    """Each NAP provider yields its newest NAP report; XLSX slots and inactive providers don't."""
+def test_latest_vnbdigital_candidates_selects_the_newest_file_per_slot(monkeypatch) -> None:
+    """Each NAP provider yields its newest file per upload slot; inactive providers don't."""
     providers = [
         _provider(WSW, "WSW Netz GmbH"),
         _provider("empty", "Gemeindewerke Wadgassen GmbH"),
@@ -108,25 +108,88 @@ def test_latest_vnbdigital_candidates_selects_the_newest_report(monkeypatch) -> 
             "&fileId=6aee326c8834460c54fece66&preview=1",
             "version": "2026-11-06T20:02:00+00:00",
             "nap_year": 2026,
-        }
+            "source_publication_status": "DRAFT",
+            "source_type": "report",
+        },
+        {
+            "provider_name": "WSW Netz GmbH",
+            "provider_slug": "wsw-netz-gmbh",
+            "source_provider_id": WSW,
+            "document_id": "6aee3a1f8834460c54fece70",
+            "document_name": "WSW_Massnahmen_2026.xlsx",
+            "source_url": "https://www.vnbdigital.de/gateway/files?serviceName=vnb"
+            "&fileId=6aee3a1f8834460c54fece70&preview=1",
+            "version": "2026-11-07T09:30:00+00:00",
+            "nap_year": 2026,
+            "source_publication_status": "DRAFT",
+            "source_type": "measures",
+        },
     ]
     assert calls == [None, {"vnbId": WSW}, {"vnbId": "empty"}]
 
 
 def test_report_ranking_within_a_round(monkeypatch) -> None:
-    """Within a round, a report marked invalid loses, then FINAL beats DRAFT despite age."""
+    """Within a round, a report marked invalid loses, then the latest upload wins.
+
+    SWE Netz uploaded its measure list as FINAL on 2026-11-16 and again as DRAFT on
+    2026-11-17: the later upload is the DSO's correction.
+    """
     documents = [
-        _report("draft", "Netzausbauplan_2024", "DRAFT", 1715007240000, "NAP_2024.pdf"),
-        _report("final", "Netzausbauplan_2024", "FINAL", 1714485600000, "NAP_2024_final.pdf"),
-        _report("invalid", "Netzausbauplan_2024", "FINAL", 1727769600000, "NAP_2024_ungültig.pdf"),
+        _report("final", "Netzausbauplan_2026", "FINAL", 1794787200000, "NAP_2026.pdf"),
+        _report("draft", "Netzausbauplan_2026", "DRAFT", 1794873600000, "NAP_2026_Entwurf.pdf"),
+        _report("invalid", "Netzausbauplan_2026", "FINAL", 1795000000000, "NAP_2026_ungültig.pdf"),
     ]
     request, _ = _portal([_provider(WSW, "WSW Netz GmbH")], {WSW: documents})
     monkeypatch.setattr(sources, "_graphql_request", request)
 
     [candidate] = sources._latest_vnbdigital_candidates(GRAPHQL_URL)
 
-    assert candidate["document_id"] == "final"
-    assert candidate["nap_year"] == 2024
+    assert candidate["source_publication_status"] == "DRAFT"
+    assert candidate["document_id"] == "draft"
+    assert candidate["nap_year"] == 2026
+
+
+def test_final_breaks_a_tie_of_upload_times(monkeypatch) -> None:
+    """Two files of one slot uploaded at the same time: FINAL wins."""
+    documents = [
+        _report(
+            "draft",
+            "Netzausbauplan_2026",
+            "DRAFT",
+            1794787200000,
+            "a.xlsx",
+            "NETZAUSBAUPLAN_KOMPAKT",
+        ),
+        _report(
+            "final",
+            "Netzausbauplan_2026",
+            "FINAL",
+            1794787200000,
+            "b.xlsx",
+            "NETZAUSBAUPLAN_KOMPAKT",
+        ),
+        _report("report", "Netzausbauplan_2026", "DRAFT", 1794787200000, "NAP_2026.pdf"),
+    ]
+    request, _ = _portal([_provider(WSW, "WSW Netz GmbH")], {WSW: documents})
+    monkeypatch.setattr(sources, "_graphql_request", request)
+
+    candidates = sources._latest_vnbdigital_candidates(GRAPHQL_URL)
+
+    assert [(item["source_type"], item["document_id"]) for item in candidates] == [
+        ("report", "report"),
+        ("compact", "final"),
+    ]
+
+
+def test_download_checks_the_slot_content(monkeypatch) -> None:
+    """A measure list must be an XLSX (ZIP container), a report a PDF."""
+    monkeypatch.setattr(sources, "_read_url", lambda _url: b"PK\x03\x04xlsx")
+    assert sources.download_vnbdigital_file("https://e.test/x", "measures") == b"PK\x03\x04xlsx"
+    with pytest.raises(RuntimeError, match="Expected a PDF"):
+        sources.download_vnbdigital_file("https://e.test/x", "report")
+    monkeypatch.setattr(sources, "_read_url", lambda _url: b"%PDF-1.7")
+    with pytest.raises(RuntimeError, match="Expected an XLSX"):
+        sources.download_vnbdigital_file("https://e.test/x", "compact")
 
 
 def test_nap_providers_without_any_report_fail_loudly(monkeypatch) -> None:
