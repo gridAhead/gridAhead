@@ -9,12 +9,14 @@ import { useEffect, useState } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
 import { AppHeader } from './AppHeader'
 import { useTableTypes, type TableType } from './tableTypes'
+import { StationCodes } from './StationCodes'
 
 export function SettingsPage() {
   const { types, error: loadError, reload } = useTableTypes()
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [tab, setTab] = useState<'types' | 'codes'>('types')
 
   useEffect(() => { document.title = t("NAP Tool · Settings") }, [])
 
@@ -41,6 +43,8 @@ export function SettingsPage() {
     <AppHeader page="settings" />
     <main className="settings-page">
       <div className="settings-content">
+        <nav className="classify-tabs settings-tabs" aria-label={t("Settings")}>{([['types', t("Table types")], ['codes', t("Station codes")]] as const).map(([key, title]) => <button key={key} type="button" aria-pressed={tab === key} onClick={() => setTab(key)}>{title}</button>)}</nav>
+        {tab === 'codes' ? <StationCodes /> : <>
         <div className="settings-content-kicker">{t("TABLE TYPES")}</div>
         {loadError && <p className="review-error" role="alert">{t(loadError)}</p>}
         <section className="settings-card" aria-label={t("Table types")}>
@@ -58,6 +62,7 @@ export function SettingsPage() {
             </div>)}
           </div>
         </section>
+        </>}
       </div>
     </main>
   </div>

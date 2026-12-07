@@ -37,6 +37,12 @@ SCHEMA_FINGERPRINTS = {
     24: "9df846c4eaa9f67dbb5fc1e28a83070a7d8dfd3a258c7da3c133eb69f0305f9a",
     # 25: document.source_type and the seeded XLSX measure table type (#31).
     25: "62d6e7b716ef1d2d9480a2e8a8071c2b85f6177c42d43481f81e88bb96145a79",
+    # 26: location proposal tables (ADR-0008).
+    26: "1f6ca5e239d9d897afd339948828da8f56273bee12b1afd71b404ba956475001",
+    # 27: one proposal per location column (ADR-0009); data only, SCHEMA unchanged.
+    27: "f38d1a4370069d4e23c1afa0f4a05eb7ca8bd6f1ccc28934e5ca7aa01212a9fb",
+    # 28: station_code table, reviewed in the UI and read by the gazetteer (ADR-0010).
+    28: "8e148dd5fa52ae8a3c56f3da72091b4a1e1e0d20580e3018cf4471bcc4e6e00c",
 }
 
 NEWER = (DB_VERSION + 1, "update nap_tool")

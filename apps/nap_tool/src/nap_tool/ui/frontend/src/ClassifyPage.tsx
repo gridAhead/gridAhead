@@ -10,6 +10,7 @@ import { ArrowLeft, ChevronDown, Download, ListFilter, RotateCw, Search, Sliders
 import { SourceDialog } from './HarmonizeResultPage'
 import { useHarmonizeSets } from './harmonizeSets'
 import { AppHeader } from './AppHeader'
+import { ProposalReview } from './ProposalReview'
 
 type Scheme = { initial_set_id: number | null; id: number; name: string; has_output: boolean; output_is_stale: boolean; fields: { key: string; title: string }[] }
 type Metric = { name: string; dso: string; note?: string; uncovered_cells?: number; value: number | null; empty_share?: number | null; empty_count?: number; row_count?: number; expected?: string; status: string }
@@ -78,7 +79,7 @@ export function ClassifyPage() {
 
   useEffect(() => {
     setRowDetails(null)
-    if (!status?.has_output || tab === 'report' || tab === 'compact') return
+    if (!status?.has_output || tab === 'report' || tab === 'compact' || tab === 'proposals') return
     const controller = new AbortController()
     const query = new URLSearchParams({ ...filters, set_id: String(setId), page: String(page), view: tab })
     request<Preview>(`/api/classify/schemes/${schemeId}/preview?${query}`, 'GET', controller.signal)
@@ -94,6 +95,19 @@ export function ClassifyPage() {
       setPage(1); setRevision(value => value + 1)
     } catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)) }
     finally { setBusy(false) }
+  }
+
+  function refreshStatus() {
+    request<Status>(`/api/classify/schemes/${schemeId}${setQuery}`).then(setStatus).catch(reason => setError(String(reason.message)))
+  }
+
+  async function viewRecord(rowId: string) {
+    const query = new URLSearchParams({ set_id: String(setId), row_id: rowId, view: 'data' })
+    try {
+      const result = await request<Preview>(`/api/classify/schemes/${schemeId}/preview?${query}`)
+      if (!result.rows.length) throw new Error(t("Record {0} is not in the classification output", rowId))
+      setPreview(result); setRowDetails(result.rows[0])
+    } catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)) }
   }
 
   function changeScheme(id: number) {
@@ -146,8 +160,8 @@ export function ClassifyPage() {
         <div className="classify-coverage">{[['inferred_asset_type', t("Asset type")], ['inferred_grid_level', t("Grid level")], ['inferred_measure_type', t("Measure type")]].map(([key, label]) => <span key={key}>{label} <b>{key in report.coverage ? `${(report.coverage[key] * 100).toFixed(1)}${t("%")}` : '—'}</b></span>)}</div>
       </div>}
       <div className="classify-workbar">
-        <nav className="classify-tabs" aria-label={t("Classification views")}>{[['data', t("Classified data")], ['report', t("Validation report")], ['compact', t("Compact sheet check")], ['unmapped', t("Unmapped values")]].map(([key, title]) => <button key={key} type="button" aria-pressed={tab === key} onClick={() => { setTab(key); setPage(1); setFilters({}); setRowDetails(null) }}>{title}</button>)}</nav>
-        {status?.has_output && <div className="classify-tools">
+        <nav className="classify-tabs" aria-label={t("Classification views")}>{[['data', t("Classified data")], ['report', t("Validation report")], ['compact', t("Compact sheet check")], ['unmapped', t("Unmapped values")], ['proposals', t("LLM proposals")]].map(([key, title]) => <button key={key} type="button" aria-pressed={tab === key} onClick={() => { setTab(key); setPage(1); setFilters({}); setRowDetails(null) }}>{title}</button>)}</nav>
+        {status?.has_output && tab !== 'proposals' && <div className="classify-tools">
           <label className="classify-search"><Search size={14} /><input aria-label={t("Search classification results")} placeholder={t("Search results")} value={filters.q || ''} onChange={event => filterBy('q', event.target.value)} /></label>
           {tab === 'data' && <button type="button" aria-expanded={filtersOpen} onClick={() => setFiltersOpen(value => !value)}><ListFilter size={14} />{t("Filter")}{activeFilters > 0 && <span className="classify-filter-count">{activeFilters}</span>}</button>}
           {tab !== 'data' && activeFilters > 0 && <button type="button" onClick={clearFilters}><X size={14} />{t("Clear filters")}</button>}
@@ -176,7 +190,8 @@ export function ClassifyPage() {
         {Object.entries(report).filter(([key]) => !['metrics', 'status', 'rows'].includes(key)).map(([key, value]) => <details key={key}><summary>{key}</summary><pre>{JSON.stringify(value, null, 2)}</pre></details>)}
       </>}
       {tab === 'compact' && report && <CompactSheetCheck report={report} query={query} />}
-      {tab !== 'report' && tab !== 'compact' && status?.has_output && <>
+      {tab === 'proposals' && status?.has_output && <ProposalReview schemeId={schemeId} setId={setId} onDecided={refreshStatus} onView={rowId => void viewRecord(rowId)} />}
+      {tab !== 'report' && tab !== 'compact' && tab !== 'proposals' && status?.has_output && <>
         {tab === 'data' && filtersOpen && <div className="classify-filters">
           {[['dso', t("DSO")], ['record_type', t("Record type")], ['asset_type', t("Asset type")], ['measure_type', t("Measure type")], ['flag', t("Flags")]].map(([key, label]) => <label key={key}><span>{label}</span><select value={filters[key] || ''} onChange={event => filterBy(key, event.target.value)}><option value="">{t("All ")}</option>{(preview?.options[optionColumns[key] || key] || []).map(value => <option key={value} value={value}>{value}</option>)}</select></label>)}
           <button type="button" onClick={clearFilters}>{t("Clear filters")}</button>

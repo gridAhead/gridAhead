@@ -157,3 +157,77 @@ _Avoid_: region, Teilnetz
 **Grid level**:
 A voltage level or transformation level of the grid: EHV, EHV/HV, HV, HV/MV, MV, MV/LV, LV.
 _Source term_: Netzebene, Spannungsebene
+
+**Proposal**:
+A value suggested by an AI for one attribute of a record's classification (e.g. its start
+location), with a verbatim quote from the source as evidence, that takes effect only after
+automatic checks or human review. Each attribute of a record is proposed, checked and reviewed
+on its own.
+_Avoid_: suggestion, AI result, reading
+
+**Conflicting proposal**:
+A proposal that would replace a location found by the stage-1 rules with a different name;
+it takes effect only after a human accepts it.
+
+**Auto-accepted proposal**:
+An unreviewed proposal that takes effect without human review because it only fills an
+attribute the stage-1 rules left empty.
+
+**Superseded proposal**:
+An unreviewed proposal replaced by a newer proposal for the same attribute of the same record.
+
+**Stale proposal**:
+A proposal whose record's source text changed after it was made.
+
+**Audit sample**:
+A random selection of automatically accepted proposals that a human checks to measure their
+accuracy.
+_Avoid_: spot check, gold sample (for the sample itself)
+
+## Reference data
+
+**DSO area**:
+The territory a DSO serves, without distinction of grid level.
+_Source term_: Netzgebiet
+_Avoid_: service area, DSO polygon, grid area
+
+**Gazetteer**:
+The lookup of all place, station and plant names in the municipalities each DSO area overlaps.
+_Avoid_: candidate table, name index
+
+**Place**:
+A named municipality, settlement or part of one: city, town, village, suburb, hamlet, locality.
+_Source term_: Gemeinde, Ortslage
+_Avoid_: location (for this narrower sense)
+
+**Municipality**:
+The smallest administrative unit; it ties gazetteer entries to the DSO areas that overlap it.
+_Source term_: Gemeinde
+_Avoid_: commune, town (for the unit)
+
+**Station**:
+A named substation, switching station or local substation in the grid.
+_Avoid_: plant, site
+
+**Plant**:
+A named power plant, e.g. a wind farm, solar park or thermal power station.
+_Avoid_: station, generator
+
+**Station code**:
+A DSO's short identifier for one of its stations, as used in its NAP, e.g. JENF for Jenfeld.
+A code means something only together with its DSO: two DSOs may use the same code for
+different stations.
+_Avoid_: abbreviation, Kürzel (for the identifier)
+
+**Accepted station code**:
+A station code a human has agreed stands for the named station; only accepted codes are
+resolved when names are looked up in the gazetteer.
+_Avoid_: confirmed station code
+
+**Rejected station code**:
+A station code a human has judged not to stand for the named station; it is kept so the same
+reading is not proposed again.
+
+**Candidate**:
+One gazetteer entry returned as a possible spelling or identity of a queried name.
+_Avoid_: match, hit

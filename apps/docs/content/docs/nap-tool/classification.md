@@ -15,7 +15,7 @@ SPDX-FileCopyrightText: 2026 Chenyan Ye <https://github.com/yechenyan> © Reiner
 SPDX-License-Identifier: Apache-2.0
 -->
 
-`uv run nap-tool classify --scheme-id <id> [--set-id <id>]` (or **Run classification** in
+`uv run nap-tool classify run --scheme-id <id> [--set-id <id>]` (or **Run classification** in
 the UI) reads the harmonized table of a grid-measure set and writes a new generation
 `$NAP_DATA_DIR/classified/set_<set>/.versions/scheme_<scheme>_<uuid>/`. The generation
 named in `classified/set_<set>/scheme_<scheme>.current` is the current output
@@ -57,8 +57,8 @@ Identifiers keep their names: `row_id`, `nap_round`, `document_date`, `dso_name`
 | `inferred_location_start_kind`, `_end_kind`                                                                                                                                 | `substation`, `switching_station`, `local_substation` (station keyword before the name), `search_area`, `street_address`, `code` or `place`                                                                                               |
 | `inferred_object_ref`                                                                                                                                                       | line, plant and station IDs (`Bl. 2473`, `N1`, `UW93`)                                                                                                                                                                                    |
 | `inferred_quality_classification`                                                                                                                                           | `high`, `medium` (asset type from description or codes, level from text), `low` (asset type or level missing, level conflict) or `none`                                                                                                   |
-| `inferred_quality_location`                                                                                                                                                 | `high`, `medium` (from description, split by hyphen or underscore route, several stations, line end missing), `none` or `not_applicable` (collective, reference rows)                                                                     |
-| `inferred_flags`                                                                                                                                                            | quality and data flags, e.g. `asset_type_from_codes`, `grid_level_conflict`, `voltage_inferred`, `location_source:measure_name`, `implausible:line_length_km`, `unresolved:planned_start`, `unmapped:grid_level`, `duplicate_of=<row_id>` |
+| `inferred_quality_location`                                                                                                                                                 | `high`, `medium` (from description, split by hyphen or underscore route, several stations, line end missing, location proposal), `none` or `not_applicable` (collective, reference rows)                                                  |
+| `inferred_flags`                                                                                                                                                            | quality and data flags, e.g. `asset_type_from_codes`, `grid_level_conflict`, `voltage_inferred`, `location_source:measure_name`, `location_source:llm_proposal`, `llm_proposal_reviewed`, `llm_proposal_conflict`, `implausible:line_length_km`, `unresolved:planned_start`, `unmapped:grid_level`, `duplicate_of=<row_id>` |
 
 ### Asset types
 

@@ -59,6 +59,8 @@ uv run nap-tool extract --tool xlsx
 uv run nap-tool extract --tool docling
 uv run nap-tool extract --tool llmPDF
 uv run nap-tool ui            # review tables in the browser
+uv run nap-tool classify propose rows --set-id 1 --scheme-id 7 --limit 20
+uv run nap-tool classify propose add --set-id 1 --scheme-id 7 --model <model> --skill-version <v> < proposals.jsonl
 ```
 
 ## Folder layout
@@ -77,6 +79,7 @@ $NAP_DATA_DIR/              # separate nap_data repository; see its README
   clean_reviewed/<clean>/   # reviewed cleaned CSVs
   harmonized/<set>/<scheme>.csv           # harmonized table per set and scheme
   classified/set_<set>/     # classification generations and current pointers
+  gazetteer/                # local-only gazetteer build and its sources (ADR-0007)
   scripts/extract/, scripts/clean/        # snapshots of extraction and cleaning code
 
 src/nap_tool/
@@ -94,7 +97,7 @@ src/nap_tool/
       xlsx_tool.py          # reads XLSX workbooks, one table per data sheet
       llamaparse_tool.py    # adapter for the paid LlamaParse tier; not wired into `extract`
   cleaning.py, harmonize.py # cleaning and harmonization logic used by the UI
-  classifier/               # `classify` subcommand and rules
+  classifier/               # `classify` command group (`run`, `propose`) and rules
   database/                 # schema, repository, `upgrade`, `migrate`
   ui/                       # `ui` subcommand: FastAPI server and review frontend
 ```
@@ -382,7 +385,7 @@ purpose, since there are only ever a handful of them.
 ## Classify grid measures
 
 After generating and activating a grid-measure harmonization scheme, run
-`uv run nap-tool classify` or click **Run classification** on the harmonized
+`uv run nap-tool classify run` or click **Run classification** on the harmonized
 results page. Classification adds semantic fields without changing source data,
 and saves quality reports and unmapped values alongside the classified CSV.
 See [classification usage and configuration](/docs/nap-tool/classification).
@@ -414,16 +417,178 @@ not to the scheme, so schemes can be reused across Sets. The initial Set is only
 default selection. Classification requires the selected Set to contain grid-measure
 tables. Changing a Set’s filters invalidates its generated outputs.
 
+## Location proposals
+
+Claude proposes location names for records that stage 1 could not locate well; code
+decides whether they take effect (ADR-0002, ADR-0008). Proposals live in the tables
+`proposal` and `proposal_location` of `nap_tool.sqlite`, keyed by row id and the hash
+of the record's source text, independent of any set. Each proposal fills one location
+column (start, end or via; ADR-0009). History is never deleted.
+
+```bash
+uv run nap-tool classify outputs     # sets and schemes with a classification output
+uv run nap-tool classify propose rows --set-id 1 --scheme-id 7 [--dso <MaStR number>] [--limit 20]
+uv run nap-tool classify propose add --set-id 1 --scheme-id 7 \
+  --model claude-opus-5-5 --skill-version 0.1 < proposals.jsonl
+```
+
+To check names, Claude looks them up in the **gazetteer** (`modules/gazetteer`): the place,
+station and plant names in the municipalities a DSO serves. Its sources are licensed
+(ADR-0007), so every machine builds it locally into `$NAP_DATA_DIR/gazetteer/`, which is
+git-ignored in nap_data:
+
+```bash
+# Once: place the BNetzA DSO areas (dso_areas_*.gpkg) in $NAP_DATA_DIR/gazetteer/.
+uv run --project modules/gazetteer gazetteer setup [--refresh]
+uv run --project modules/gazetteer gazetteer match --dso <MaStR number> "UW Albbruck" Dogern
+```
+
+`setup` downloads what is missing (`--refresh`: everything) and rebuilds
+`gazetteer.sqlite`:
+
+- BKG GN250: places.
+- BKG VG250: municipalities and districts.
+- OSM via Overpass: places, substations and plants.
+- MaStR: only the market actor files of the Gesamtdatenexport, read by HTTP range
+  requests. They give each DSO area's BNetzA Betriebsnummer its MaStR number.
+
+An entry belongs to every DSO whose area covers at least 1 % of the entry's municipality.
+`match` prints one JSON line per name with ranked candidates. Each candidate carries:
+
+- `kind`: `place`, `station` or `plant`
+- `source`: `gn250` or `osm`
+- `ref`: OSM id or GN250 NNID
+- `municipality` and `district`
+
+A DSO's **station codes** (such as JENF for Jenfeld) live in the table `station_code`
+of `nap_tool.sqlite` (ADR-0010). A code means something only together with its DSO.
+An agent adds codes it reads from NAP documents, one JSON object per line on stdin:
+
+```bash
+uv run nap-tool station-codes add < codes.jsonl
+# {"dso_mastr_nr": "SNB948311994307", "code": "KUPZL", "name": "Kupferzell",
+#  "evidence": "netzebw_netzausbauplan_2024: LA 0325 KUPZL-HOHNG"}
+```
+
+`evidence` says where the name comes from (document and quote, or how it was inferred).
+Each new code is stored as `proposed`; a code the DSO already has is `skipped` and left as
+it is, so a review is never overwritten. A person accepts or rejects each code, and can
+correct its name, under **Settings → Station codes** in the UI; both decisions may change
+again, and rejected codes are kept. `match` reads the accepted codes read-only from
+`nap_tool.sqlite` and resolves them exactly and case-sensitively: its line then carries
+`station_code` (`code`, `name`) and, as candidates, every gazetteer entry of that name
+with its source, or the name alone with source `station_code` if the gazetteer has none.
+
+`propose rows` reads the current classification output of the set and scheme (run
+`classify` first) and prints one JSON line per measure that needs location help:
+
+```json
+{"row_id": "1234-56", "dso_mastr_nr": "SNB123456789012", "asset_class": "line",
+  "grid_level": "MV", "measure_name": "Neubau 20 kV Kabel", "measure_description": "",
+  "upstream_grid_node": "UW Albbruck", "location_start": "", "location_start_kind": "",
+  "location_end": "", "location_end_kind": "", "location_via": ""}
+```
+
+- Only measures with location quality `none` or `medium` are printed, in the order of
+  the classification output. Source text comes from the current harmonized table, as
+  in `propose add`.
+- Records with a generic measure name (`locations.generic_names`, such as "NAP
+  Maßnahme") and an empty description are skipped, as are records with a proposal of
+  any status for their current source text (`input_sha256`, see below); a changed
+  source cell prints the record again.
+- `--dso` keeps one DSO's records; `--limit` stops after that many lines. The skill
+  writes the whole list to a file once and reads it in chunks.
+
+`classify outputs` prints one JSON line (`set_id`, `set_name`, `scheme_id`,
+`scheme_name`) per set and scheme that has a classification output, for picking the
+ids of `propose rows`.
+
+`propose add` reads one proposal per line on stdin:
+
+```json
+{"row_id": "1234-56", "locations": [{"role": "start", "name": "Albbruck", "kind": "substation",
+  "evidence": {"field": "upstream_grid_node", "quote": "UW Albbruck"}, "candidate": "node/123456"}]}
+```
+
+- `role` is `start`, `end`, `via`, `site` or `area`; `site` and `area` fill the start
+  location. `kind` is `substation`, `switching_station`, `local_substation`,
+  `search_area`, `street_address`, `code` or `place`. `candidate` is optional.
+- The evidence quote must appear in the named field (`measure_name`,
+  `measure_description` or `upstream_grid_node`) after whitespace and case
+  normalization; an unknown `row_id`, a missing quote or a malformed line is rejected.
+- The command stores a passing line as one `proposed` proposal per location column it
+  fills, stamped with model, Skill version and time; the names of a via column stay
+  together in their order. It prints one JSON line per input line: `stored` with the
+  proposal ids, or `rejected` with the reason.
+- The record's `input_sha256` covers only measure name, description and upstream grid
+  node. A changed source cell makes older proposals stale; a changed classifier rule
+  does not.
+
+`classify` takes per record and location column the newest non-stale `accepted`
+proposal, otherwise the newest non-stale proposal if it is `proposed` and the column is
+empty after stage 1 (auto-acceptance). A proposal of any status supersedes the older
+`proposed` ones of its column, so rejecting the newest one does not revive an older
+one; "newest" means latest created. A location whose name equals the stage-1 value
+after whitespace and case normalization confirms it: it is no conflict and changes
+nothing.
+
+- An applied proposal is flagged `location_source:llm_proposal`. An auto-accepted one
+  caps location quality at `medium`; an accepted one replaces the stage-1 values of the
+  location column it names. A record whose applied proposals were all accepted is also
+  flagged `llm_proposal_reviewed` and is not capped.
+- A `proposed` one that would replace a stage-1 location with a different name, or a
+  column's accepted proposal, flags the record `llm_proposal_conflict` and is not
+  applied until accepted. It does not
+  block gap-filling proposals for the other columns of the same record.
+- Rejected and stale proposals are never applied, source columns never change, and without
+  proposals the output is the same as stage 1 alone.
+
+A human reviews proposals through a CSV round trip, then runs `classify` again:
+
+```bash
+uv run nap-tool classify propose review export review.csv --set-id 1 --scheme-id 7
+uv run nap-tool classify propose review import review.csv
+```
+
+- `export` writes every conflicting proposal (`reason` `conflict`) and an audit sample
+  of auto-accepted ones (`audit`): about 5 % per DSO, at least 3, split over location
+  kinds in proportion (stratified by DSO and kind), with a seed fixed per DSO, so the
+  same proposals give the same sample. Columns:
+  `proposal_id`, `row_id`, `reason`, the three source fields, `stage1_location`,
+  `proposal`, `quote` (the source text each name was read from, e.g. a station code),
+  `candidate` and an empty `decision`. Each row is one location column.
+  Conflicts are judged against stage 1 with the default rules; after `classify
+  --config-path`, pass the same `--config-path` to `export`.
+- In `decision`, write `accept`, `reject` or the corrected name; for a via proposal
+  with several names, the corrected names in the order of `proposal`, separated by `;`.
+  A blank decision leaves the proposal unreviewed.
+- `import` sets the status and `reviewed_at`. A correction rejects the proposal and
+  stores a copy with the corrected names as an accepted proposal with `model = human`.
+  An unknown or already reviewed proposal id or an invalid decision fails the import
+  with the line number, and nothing is stored.
+
+The **LLM proposals** tab of the classification page lists the proposals of the
+selected set and scheme (after a classification run) with a state each: `conflict`,
+`auto-accepted`, `accepted`, `rejected`, `superseded` or `stale`; proposals that only
+repeat stage 1 are left out. By default it shows conflicts and auto-accepted ones;
+filters narrow by state, DSO, asset type, measure type, location column and kind.
+Each decision is stored at once through the same code as `import`. Conflicting and
+auto-accepted proposals can be accepted, rejected or corrected; accepted and rejected
+ones only corrected, which stores a new accepted human proposal (with a kind of its own
+if chosen) and leaves the reviewed one as it is. Superseded and stale ones are read-only.
+Decisions mark the classification output stale; rerun it to apply them.
+
 ## Data version
 
 `nap_tool.sqlite` carries the nap_data format version in `PRAGMA user_version`;
-this nap_tool expects `DB_VERSION = 25` (`src/nap_tool/database/schema.py`). Every
+this nap_tool expects `DB_VERSION = 28` (`src/nap_tool/database/schema.py`). Every
 database open refuses another version and says whether to update nap_tool or
 nap_data, and `nap-tool ui` prints the version on startup. `connect()` creates the
 schema in an empty file and never upgrades. If nap_data is older than this
 nap_tool, `uv run nap-tool upgrade` applies the steps in
-`src/nap_tool/database/upgrade.py` (the first starts at DB_VERSION 20); then commit
-and push nap_data so others pick up the new version.
+`src/nap_tool/database/upgrade.py` (the first starts at DB_VERSION 20; 25 -> 26 adds
+the proposal tables; 26 -> 27 splits proposals into one per location column; 27 -> 28 moves
+`station_codes.csv` into the `station_code` table and deletes the file); then commit and push nap_data so others pick up the new version.
 
 Bump `DB_VERSION` when a nap_tool built for the old value would fail on or misread
 data written under the new one, or the reverse: SQL schema, seeded ids such as

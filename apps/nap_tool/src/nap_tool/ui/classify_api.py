@@ -10,13 +10,33 @@ from __future__ import annotations
 
 import csv
 import json
+import sqlite3
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import FileResponse
+from pydantic import BaseModel
 
+from nap_tool.classifier.proposals import LOCATION_KINDS
 from nap_tool.classifier.rules import DERIVED_FIELDS, LIST_SEPARATOR
-from nap_tool.classifier.service import OUTPUT_FILES, output_status, run, saved_output
+from nap_tool.classifier.service import (
+    OUTPUT_FILES,
+    decide_proposal,
+    output_status,
+    proposal_overview,
+    run,
+    saved_output,
+    selected_set,
+)
+
+DEFAULT_STATES = ["proposed"]
+
+
+class Decision(BaseModel):
+    """A decision on one proposal: `accept`, `reject` or corrected names separated by `;`."""
+
+    decision: str
+    kind: str | None = None
 
 
 def row_dsos(row: dict[str, str]) -> set[str]:
@@ -66,6 +86,7 @@ def router(root: Path) -> APIRouter:
         field: str = "",
         value: str = "",
         view: str = "data",
+        row_id: str = "",
     ) -> dict:
         try:
             directory, _ = saved_output(root, scheme_id, set_id=set_id)
@@ -107,6 +128,7 @@ def router(root: Path) -> APIRouter:
             and (not flag or flag in row.get("inferred_flags", "").split(LIST_SEPARATOR))
             and (not field or row.get("field") == field)
             and (not value or value.casefold() in row.get("value", "").casefold())
+            and (not row_id or row.get("row_id") == row_id)
         ]
         start = (page - 1) * page_size
         return dict(
@@ -118,6 +140,54 @@ def router(root: Path) -> APIRouter:
             page_size=page_size,
             options=options,
         )
+
+    @api.get("/schemes/{scheme_id}/proposals")
+    def proposals(
+        scheme_id: int,
+        set_id: int | None = Query(None, gt=0),
+        page: int = Query(1, ge=1),
+        page_size: int = Query(100, ge=1, le=100),
+        state: list[str] = Query(DEFAULT_STATES),
+        dso: str = "",
+        asset_type: str = "",
+        measure_type: str = "",
+        column: str = "",
+        kind: str = "",
+    ) -> dict:
+        try:
+            entries = proposal_overview(root, scheme_id, selected_set(root, scheme_id, set_id))
+        except (ValueError, RuntimeError, OSError, sqlite3.Error) as error:
+            raise HTTPException(409, str(error)) from error
+        options = {
+            key: sorted({entry[key] for entry in entries if entry[key]})
+            for key in ["dso_slug", "asset_type", "measure_type"]
+        }
+        options["kind"] = list(LOCATION_KINDS)
+        selected = [
+            entry
+            for entry in entries
+            if entry["state"] in state
+            and (not dso or entry["dso_slug"] == dso)
+            and (not asset_type or entry["asset_type"] == asset_type)
+            and (not measure_type or entry["measure_type"] == measure_type)
+            and (not column or entry["column"] == column)
+            and (not kind or any(location["kind"] == kind for location in entry["locations"]))
+        ]
+        start = (page - 1) * page_size
+        return dict(
+            rows=selected[start : start + page_size],
+            total_rows=len(selected),
+            page=page,
+            page_size=page_size,
+            options=options,
+        )
+
+    @api.post("/proposals/{proposal_id}")
+    def decide(proposal_id: int, body: Decision) -> dict:
+        try:
+            return dict(result=decide_proposal(root, proposal_id, body.decision, body.kind))
+        except (ValueError, RuntimeError, sqlite3.Error) as error:
+            raise HTTPException(409, str(error)) from error
 
     @api.get("/schemes/{scheme_id}/download/{filename}")
     def download(

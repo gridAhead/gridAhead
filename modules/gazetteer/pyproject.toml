@@ -1,0 +1,40 @@
+# SPDX-FileCopyrightText: 2026 Hendrik Huyskens <https://github.com/henhuy> © Reiner Lemoine Institut
+#
+# SPDX-License-Identifier: Apache-2.0
+
+[project]
+name = "gazetteer"
+version = "0.1.0"
+description = "Build the gazetteer of place, station and plant names per DSO and fuzzy-match names against it."
+requires-python = ">=3.12,<3.13"
+license = "Apache-2.0"
+dependencies = [
+    "numpy>=1.26",
+    "pyproj>=3.6",
+    "rapidfuzz>=3.0",
+    "shapely>=2.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "ruff>=0.12",
+]
+
+[project.scripts]
+gazetteer = "gazetteer:main"
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "PLW1514"]
+preview = true
+explicit-preview-rules = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

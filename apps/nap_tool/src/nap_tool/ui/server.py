@@ -34,6 +34,7 @@ from nap_tool.ui.classify_api import router as classify_router
 from nap_tool.ui.clean_api import install_clean_routes
 from nap_tool.ui.harmonize_api import router as harmonize_router
 from nap_tool.ui.sets_api import router as sets_router
+from nap_tool.ui.station_codes_api import router as station_codes_router
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -984,4 +985,5 @@ def create_app(root: Path | None = None) -> FastAPI:
     app.include_router(harmonize_router(repository))
     app.include_router(classify_router(repository))
     app.include_router(sets_router(repository))
+    app.include_router(station_codes_router(repository))
     return app

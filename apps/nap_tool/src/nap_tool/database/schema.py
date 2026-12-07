@@ -20,7 +20,7 @@ from typing import Iterator
 # formats the code parses. New documents, tables, reviews and outputs never bump
 # it. connect() never upgrades a database; `nap-tool upgrade` (database/upgrade.py)
 # applies a step's changes and then sets the new user_version.
-DB_VERSION = 25
+DB_VERSION = 28
 TABLE_TYPE_GRID_MEASURES = 1
 TABLE_TYPE_REGIONAL_SCENARIO_PARAMETERS = 2
 # Measure lists in the standard XLSX template (NAP 2026 onwards). The round belongs to the
@@ -102,6 +102,36 @@ BEGIN SELECT RAISE(ABORT, 'Artifact must belong to the source document'); END;
     for action in ("INSERT", "UPDATE")
 )
 
+# Location proposals for records, independent of any set (ADR-0008); history is never deleted.
+PROPOSAL_SCHEMA = """
+CREATE TABLE IF NOT EXISTS proposal (
+    id INTEGER PRIMARY KEY, row_id TEXT NOT NULL, input_sha256 TEXT NOT NULL,
+    -- skill_version stays NULL for a human correction (model = 'human').
+    model TEXT NOT NULL, skill_version TEXT, created_at TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'proposed'
+        CHECK (status IN ('proposed', 'accepted', 'rejected')),
+    reviewed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS proposal_row ON proposal(row_id, input_sha256);
+CREATE TABLE IF NOT EXISTS proposal_location (
+    id INTEGER PRIMARY KEY, proposal_id INTEGER NOT NULL REFERENCES proposal(id),
+    role TEXT NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL,
+    evidence_field TEXT NOT NULL, evidence_quote TEXT NOT NULL, candidate TEXT
+);
+CREATE INDEX IF NOT EXISTS proposal_location_proposal ON proposal_location(proposal_id);
+"""
+# DSO station codes and their human review (ADR-0010). modules/gazetteer reads the
+# accepted ones read-only: keep table and column names in step with it.
+STATION_CODE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS station_code (
+    id INTEGER PRIMARY KEY, dso_mastr_nr TEXT NOT NULL, code TEXT NOT NULL,
+    name TEXT NOT NULL, evidence TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'proposed'
+        CHECK (status IN ('proposed', 'accepted', 'rejected')),
+    created_at TEXT NOT NULL, reviewed_at TEXT,
+    UNIQUE (dso_mastr_nr, code)
+);
+"""
 SCHEMA = (
     TYPE_SCHEMA
     + """
@@ -199,6 +229,8 @@ CREATE INDEX IF NOT EXISTS harmonize_source_clean ON harmonize_field_source(clea
     + HARMONIZE_SCHEMA
     + SET_SCHEMA
     + SET_OUTPUT_SCHEMA
+    + PROPOSAL_SCHEMA
+    + STATION_CODE_SCHEMA
     + f"PRAGMA user_version = {DB_VERSION};"
 )
 

@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import csv
 import json
 import os
 import sqlite3
@@ -19,10 +20,13 @@ import typer
 
 from nap_tool.classifier.service import VERSIONS_DIR, is_generation, publish_pointer
 from nap_tool.data import data_dir, resolve_path, sha256_file
+from nap_tool.database.repository import now
 from nap_tool.database.schema import (
     ARTIFACT_GUARDS,
     ARTIFACT_SCHEMA,
     DB_VERSION,
+    PROPOSAL_SCHEMA,
+    STATION_CODE_SCHEMA,
     TABLE_TYPE_XLSX_MEASURES,
     TABLE_TYPE_XLSX_MEASURES_NAME,
     require_version,
@@ -295,10 +299,102 @@ def _seed_xlsx_measure_type(connection: sqlite3.Connection) -> bool:
     return True
 
 
+def _proposal_tables(root: Path) -> dict[str, int]:
+    """DB_VERSION 25 -> 26: add the location proposal tables (ADR-0008); safe to rerun."""
+    with closing(sqlite3.connect(root / "nap_tool.sqlite")) as connection:
+        connection.executescript(PROPOSAL_SCHEMA)
+    return {"proposal_tables": 2}
+
+
+def _proposals_per_column(root: Path) -> dict[str, int]:
+    """DB_VERSION 26 -> 27: split proposals into one per location column (ADR-0009).
+
+    The first column keeps the proposal; each further one becomes a copy with the same
+    row, hash, model, status and times. Safe to rerun.
+    """
+    # Snapshot of the role -> column mapping at DB_VERSION 27, so later changes leave
+    # this step as it was.
+    columns = {"start": "start", "site": "start", "area": "start", "end": "end", "via": "via"}
+    split = 0
+    with closing(sqlite3.connect(root / "nap_tool.sqlite")) as connection, connection:
+        connection.row_factory = sqlite3.Row
+        locations: dict[int, list[dict]] = {}
+        for row in connection.execute(
+            "SELECT id, proposal_id, role FROM proposal_location ORDER BY id"
+        ):
+            locations.setdefault(row["proposal_id"], []).append(dict(row))
+        for proposal_id, items in locations.items():
+            by_column: dict[str, list[dict]] = {}
+            for item in items:
+                by_column.setdefault(columns[item["role"]], []).append(item)
+            groups = list(by_column.values())
+            for group in groups[1:]:
+                copy = connection.execute(
+                    "INSERT INTO proposal(row_id,input_sha256,model,skill_version,created_at,"
+                    "status,reviewed_at) SELECT row_id,input_sha256,model,skill_version,"
+                    "created_at,status,reviewed_at FROM proposal WHERE id=?",
+                    (proposal_id,),
+                ).lastrowid
+                connection.executemany(
+                    "UPDATE proposal_location SET proposal_id=? WHERE id=?",
+                    [(copy, location["id"]) for location in group],
+                )
+            split += len(groups) > 1
+    return {"proposals_split": split}
+
+
+def _station_code_table(root: Path) -> dict[str, int]:
+    """DB_VERSION 27 -> 28: move `station_codes.csv` into the station_code table (ADR-0010).
+
+    `confirmed = yes` becomes `accepted`, an empty value `proposed`; the CSV is deleted
+    afterwards. Safe to rerun: codes already in the table are kept.
+
+    Raises:
+        RuntimeError: Naming the first CSV line with a missing value or another
+            `confirmed`, before anything is written.
+    """
+    path = root / "station_codes.csv"
+    rows = []
+    if path.is_file():
+        with path.open(encoding="utf-8-sig", newline="") as stream:
+            rows = list(csv.DictReader(stream))
+    for line, row in enumerate(rows, 2):
+        values = {key: (row.get(key) or "").strip() for key in ("dso_mastr_nr", "code", "name")}
+        if not all(values.values()) or (row.get("confirmed") or "").strip() not in ("yes", ""):
+            raise RuntimeError(
+                f"{path} line {line}: needs dso_mastr_nr, code and name and a confirmed "
+                "of yes or empty; fix it and rerun `nap-tool upgrade`"
+            )
+    stamp = now()
+    with closing(sqlite3.connect(root / "nap_tool.sqlite")) as connection, connection:
+        connection.executescript(STATION_CODE_SCHEMA)
+        imported = 0
+        for row in rows:
+            accepted = (row.get("confirmed") or "").strip() == "yes"
+            imported += connection.execute(
+                "INSERT OR IGNORE INTO station_code(dso_mastr_nr,code,name,evidence,status,"
+                "created_at,reviewed_at) VALUES (?,?,?,?,?,?,?)",
+                (
+                    row["dso_mastr_nr"].strip(),
+                    row["code"].strip(),
+                    row["name"].strip(),
+                    (row.get("evidence") or "").strip(),
+                    "accepted" if accepted else "proposed",
+                    stamp,
+                    stamp if accepted else None,
+                ),
+            ).rowcount
+    path.unlink(missing_ok=True)
+    return {"station_codes_imported": imported}
+
+
 UPGRADES: dict[int, Callable[[Path], dict[str, int]]] = {
     20: _classification_pointers,
     21: _compact_sheet_column,
     22: _source_publication_status,
     23: _extraction_artifacts,
     24: _xlsx_slots,
+    25: _proposal_tables,
+    26: _proposals_per_column,
+    27: _station_code_table,
 }

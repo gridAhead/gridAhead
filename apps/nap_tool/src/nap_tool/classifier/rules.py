@@ -91,14 +91,27 @@ def date_outside(value: str, start: str, end: str) -> bool:
     return upper < start + "-01" or lower[:7] > end
 
 
-def normalize(value: str, field: str, config: ClassifyConfig) -> str:
-    key = comparison(value).replace(" ", "")
-    vocab = config.vocabularies[field]
-    lookup = {
-        comparison(word).replace(" ", ""): code
-        for code, words in vocab.items()
-        for word in [code, *words]
+def vocabulary_lookups(config: ClassifyConfig) -> dict[str, dict[str, str]]:
+    """Map each vocabulary's comparison keys to their codes, once per classification run."""
+    return {
+        field: {
+            comparison(word).replace(" ", ""): code
+            for code, words in vocab.items()
+            for word in [code, *words]
+        }
+        for field, vocab in config.vocabularies.items()
     }
+
+
+def normalize(value: str, field: str, lookup: dict[str, str]) -> str:
+    """Return the vocabulary code of a value, or "" if it has none.
+
+    Args:
+        value: Source value.
+        field: Vocabulary field, for its field-specific matching.
+        lookup: The field's entry of `vocabulary_lookups`.
+    """
+    key = comparison(value).replace(" ", "")
     if field == "grid_level":
         key = re.sub(r"\(ne\d\)", "", key)
         key = re.sub(r"^ne", "", key)
