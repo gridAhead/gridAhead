@@ -8,6 +8,6 @@
     "doctor": "blume doctor"
   },
   "dependencies": {
-    "blume": "^2.2.4"
+    "blume": "^2.3.0"
   }
 }

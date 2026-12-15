@@ -1,0 +1,226 @@
+---
+title: Publication of the 2026 grid expansion plans
+type: blog
+date: 2026-12-15
+authors:
+  - name: Goal100
+    url: https://goal100.org/
+  - name: Reiner Lemoine Institut
+    url: https://reiner-lemoine-institut.de/
+description: A step towards better data, but not yet open grid data. A gridAhead position paper on the publication on VNBdigital.
+---
+
+import Credits from "../../components/Credits.astro";
+import BlogMeta from "../../components/BlogMeta.astro";
+
+<BlogMeta />
+
+
+_A position paper by gridAhead, the open-data project of the Reiner Lemoine Institute (RLI) and Goal100, on the publication of the grid expansion plans on [VNBdigital](https://www.vnbdigital.de/) under Sections [14d](https://www.gesetze-im-internet.de/enwg_2005/__14d.html) and [14e](https://www.gesetze-im-internet.de/enwg_2005/__14e.html) of the Energy Industry Act (EnWG)._
+
+Grid expansion is one of the most urgent questions of the energy transition. The grid expansion plans of the distribution system operators could help plan it better: municipalities, project development, research, and policy can see where bottlenecks are likely and when the grid will grow. To do that work, all of these actors need to be able to use the data.
+
+We reviewed all 258 files from the 87 distribution system operators that had published a grid expansion plan on VNBdigital by the end of November, and compared them with the first publication in 2024. Our conclusion: the format has improved markedly, but the data remain hard to use, and most grid maps now show less than before. On the basis of this review we see a need for action, and we make the following recommendations.
+
+## Four recommendations [#recommendations]
+
+To the Federal Network Agency (BNetzA) and the system operators:
+
+1. **Lock in the progress on format, and make it binding.** 86 of 87 operators publish their measures as an Excel table. In 2024, none did. That is a large step towards machine-readable data. The BNetzA should regulate the format by a binding determination, with a public format description and an open data format such as CSV with a schema, instead of XLSX. All plans could then be combined and compared nationwide without manual work.
+2. **Publish a location for every measure.** No operator yet provides coordinates. For 37 operators, not even half of the measures can be assigned to a municipality. Knowing where new connection capacity will appear requires at least the municipality. Measures can be located reliably only once the affected substation, station, or line is named. We therefore propose that every measure be required to name at least the municipality and the affected grid asset (for example a substation, station, or line), ideally with coordinates.
+3. **Improve the grid maps instead of cutting them back.** In 2024, 60 operators showed their high-voltage grid and 72 their medium-voltage grid. In 2026 that is only 17 and 18. There needs to be one rule for which grid information is shown, and at what precision. Without the existing grid, measures and bottlenecks are hard to place. This lack of transparency does not answer security concerns: visible lines and substations are already public knowledge. Data that deserve protection should stay protected. For the grid maps we therefore propose a binding requirement for vector formats, georeferenced in the ideal case, and a minimum resolution for raster data.
+4. **Make an open licence the default.** 201 of 258 files still carry no licence statement, and only 13 measure tables are under CC BY 4.0. Without a clear licence, third parties cannot legally prepare and redistribute the data. An open licence for every part of a plan should become the default on VNBdigital.
+
+## 1. Background [#background]
+
+Germany’s larger distribution system operators must draw up a grid expansion plan (NAP) every two years and publish it on VNBdigital, the joint platform operated by the BDEW. The plans show where operators see bottlenecks, which measures they are planning, and by when. Whether new wind and solar farms, storage, data centres, or industrial sites can connect depends on how quickly those measures are carried out.
+
+The first publication of these plans, in 2024, was PDF only. Together with an alliance from research, business, and associations, the RLI then set out the difficulties of using the data in an [open letter](https://reiner-lemoine-institut.de/offener-brief-an-bnetza-netzdaten-besser-nutzbar-machen/) to the BNetzA, and proposed three improvements:
+
+1. Introduce one machine-readable, georeferenced data format, with a central database.
+2. Set quality requirements for the grid maps.
+3. Use one open licence for all of the data.
+
+The second round of grid expansion plans appeared at the end of October 2026.
+
+## 2. What we reviewed [#scope]
+
+We reviewed every report, measure table, and data sheet published on VNBdigital by 30 November 2026. We scored them against the proposals in the open letter and the mandatory contents under Section 14d (4) EnWG.
+
+Each criterion is scored from 0 (missing) to 3 (met). The criteria fall into four areas: format, georeferencing, grid maps, and licence. For format, maps, and licence we compare the data with the 2024 publications. The method and the data are in the [appendix](#appendix).
+
+## 3. Findings [#findings]
+
+| Area | 2024 | 2026 | Trend | In short |
+| --- | --- | --- | --- | --- |
+| Format | about 1 | 2.1 | ▲ | Measure tables almost everywhere as Excel, in a common structure |
+| Georeferencing | 0 | 0.6 | ► | Still no coordinates, and often not even a municipality |
+| Grid maps | 2.1 | 1.5 | ▼ | The existing grid is disappearing from the maps |
+| Licence | 0 | 0.5 | ▲ | The first open licences, but usually no statement at all |
+
+Means across operators. 0 = missing, 3 = met.
+
+<Frame caption="Figure 1: 2026 grid expansion plans compared with 2024. The chart labels are in German.">
+  <img
+    alt="Scores for the 2026 grid expansion plans against 2024, from 0 (missing) to 3 (met). Format rises from about 1.0 to 2.1, georeferencing from 0.0 to 0.6, and licence from 0.0 to 0.5. Grid maps fall from 2.1 to 1.5."
+    src="./2026-12-15-netzausbauplaene-2026/abbildung-1-bilanz.png"
+  />
+</Frame>
+
+### 3.1 What has improved [#improved]
+
+- **Machine-readable measures.** 86 of 87 operators publish their measures as an Excel table; in 2024, none did. 61 use the full column structure, and the mandatory fields are 91% filled in at the median. This is the largest gain, and a clear success of the common template the BNetzA introduced in 2026.
+- **The first open licences.** In 2024 we found a licence statement in not a single plan. In 2026, 13 measure tables and 12 data sheets are under the open licence CC BY 4.0.
+- **Common indicators.** Assumptions for the regional scenario, and the expansion need through 2045, are given as numbers almost everywhere.
+
+### 3.2 What has got worse [#worse]
+
+- **The grid maps show less.** In 2024, 60 operators showed their high-voltage grid and 72 their medium-voltage grid. In 2026 that is 17 and 18. Most maps now show only selected measures or areas.
+- **Why they were cut back.** Several operators point to a BNetzA guidance note from August 2026, under which the existing grid is “deliberately not shown”, or to the protection of critical infrastructure. Only the BNetzA still receives the map of the existing grid.
+- **The result.** The maps are harder to use.
+
+<Frame caption="Figure 2: What the grid maps in the 2024 and 2026 plans show. The chart labels are in German.">
+  <img
+    alt="What the grid maps show in 2024 and 2026. High voltage: the existing grid is visible for 60 of 83 operators in 2024, and for 17 of 84 in 2026. Medium voltage: 72 of 83 in 2024, and 18 of 84 in 2026."
+    src="./2026-12-15-netzausbauplaene-2026/abbildung-2-netzkarten.png"
+  />
+</Frame>
+
+### 3.3 What is still missing [#missing]
+
+**Georeferencing**
+
+- No operator provides coordinates or geospatial data.
+- For 37 operators, not even half of the measures can be assigned to a municipality.
+- Where exactly the grid is being expanded therefore usually stays unclear, even though that is what matters for siting decisions.
+
+<Frame caption="Figure 3: The finest location given for measures in the 2026 plans. The chart labels are in German.">
+  <img
+    alt="Finest location given for 2026 measures. No operator provides coordinates. For 37 of 87 operators, less than half of the measures can be assigned to a municipality. Four operators locate most of their measures more precisely than municipality level."
+    src="./2026-12-15-netzausbauplaene-2026/abbildung-3-ortsbezug.png"
+  />
+</Frame>
+
+**An open licence as the default**
+
+- 201 of 258 files currently have no licence statement.
+- Many reports use CC BY-ND, which rules out adaptations.
+- No operator releases every part of its plan under an open licence.
+
+<Frame caption="Figure 4: Licences of the files published in the 2024 and 2026 grid expansion plans. The chart labels are in German.">
+  <img
+    alt="Licences of the grid expansion plans. 2024: all 83 PDF plans have no licence statement. 2026: 13 of 86 measure tables and 12 of 84 data sheets are under CC BY 4.0, 31 of 88 reports are under CC BY-ND 4.0, and the rest have no licence statement."
+    src="./2026-12-15-netzausbauplaene-2026/abbildung-4-lizenzen.png"
+  />
+</Frame>
+
+**Map standards**
+
+- Maps are still mostly raster images. Vector maps exist for only a few operators.
+- Legends, symbols, and base maps are inconsistent.
+- Only a third of the maps show a background map with places.
+
+**A central database**
+
+- VNBdigital works as a document store. It would be more usable with a public interface for third parties, a way to download everything at once, and access to one combined dataset.
+
+**A public format description**
+
+- Operators say the tables were filled in from a BNetzA survey form. There is no public description of the fields and the allowed values. Without one, fields, choice lists, and placeholders cannot be interpreted with confidence.
+- We find faulty entries in them, including default values, placeholder data such as the year 2099, and incomplete information on delays.
+
+## 4. Security and transparency are not in conflict [#security]
+
+Protecting critical infrastructure is a legitimate concern, and we take it seriously. That is why it is worth looking closely at which information needs protection and which does not.
+
+- **Visible installations are already known.** High-voltage lines and substations can be seen from the ground and in satellite images. They have been in freely available maps such as OpenStreetMap for years, and those data exist in countless copies worldwide. Anyone who wants to cause harm can get this information with little effort. Holding it back slows down the people who want to move the grid forward, or who depend on it: municipalities, project developers, and research.
+- **Grid expansion plans contain no security information.** They describe planned measures, bottleneck regions, and timetables. Details that would matter for an attack, such as operating states, switching operations, or protection schemes, are not part of them.
+- **Planning data are not operational data.** Grid expansion plans are planning data. Operational data, such as current loading and switching states, and measurement and control data, are separate classes with their own access rules. The work of municipalities, project development, research, and policy needs only the planning data to be published.
+- **What deserves protection stays protected.** The following should remain confidential: security and protection schemes, control and software systems, the locations of monitoring equipment, and the exact routes of underground cables that cannot be seen. We are explicitly not asking for these data to be released.
+- **Security comes from protection, not from hiding.** What works is physical protection of exposed points, redundancy, and fast restoration. A system should stay secure even when an attacker knows how it is built (Kerckhoffs’s principle). Wide public knowledge of the infrastructure also helps people find weaknesses and repair faults faster.
+- **Open, not only for registered specialists.** Access that requires an account shuts out municipalities, community energy projects, research, and the public, who also work with the plans. The data can be reused only with an open licence.
+
+## 5. What needs to happen now [#next]
+
+### 5.1 How the BNetzA can help [#bnetza]
+
+1. **Make the requirements public and binding**
+   - Publish a format description: fields, data types, allowed values, and how to handle missing entries.
+   - Give every measure a stable identifier that stays the same from round to round, with a status and a target year. Each measure can then be followed from round to round, and checked for change.
+   - Regulate the format by a binding determination under Section 14d (5) EnWG, with open data formats and a check on upload: measures as CSV or JSON with a schema, locations and maps as GeoPackage or GeoJSON. An Excel file can remain as a readable copy.
+2. **Introduce georeferencing**
+   - Require a location for every measure: at least the official municipality code, better the substation or station, and for lines the endpoints. Ideally with coordinates.
+3. **Improve the grid maps instead of cutting them back**
+   - Set one rule for which grid information is published, and at what precision (see [section 4](#security)).
+   - Show the high-voltage grid and the substations in public again.
+   - Mark bottleneck regions at every voltage level.
+   - Require a vector format, common legends, and a common base map.
+4. **Require an open licence**
+   - Every part of the grid expansion plans under CC BY 4.0 or DL-DE-BY-2.0, as the default on VNBdigital.
+5. **Turn VNBdigital into a data platform**
+   - An open, documented, interoperable interface (API), and a full download, so connection portals and planning tools can take the planned measures and capacities directly.
+   - Versions for the draft and the final text.
+
+### 5.2 How the system operators can help, now, without new rules [#operators]
+
+1. Publish the final versions in full under CC BY 4.0.
+2. Use the full table structure, and fill mandatory fields without placeholders or default values.
+3. For every measure, name at least the municipality or the substation or station, with the year of commissioning and the change in capacity.
+
+## 6. About gridAhead [#about]
+
+gridAhead is an open-source and open-data project of the RLI and Goal100. We are combining the grid expansion plans published on VNBdigital into one open, georeferenced dataset. Methods and code are available at [www.gridahead.org](https://www.gridahead.org) and [github.com/gridAhead/gridAhead](https://github.com/gridAhead/gridAhead). The data will follow.
+
+We invite the BNetzA, the system operators, and everyone who uses grid expansion data to take part in gridAhead. We are glad to talk about open grid data at any time.
+
+## 7. Contact [#contact]
+
+**Reiner Lemoine Institute**
+
+Project lead: Jonathan Amme, Research Associate, Transformation of Energy Systems, [jonathan.amme@rl-institut.de](mailto:jonathan.amme@rl-institut.de)
+
+**Goal100**
+
+Project lead: Jakob Ortmann, co-founder of Goal100 GmbH, [kontakt@goal100.eu](mailto:kontakt@goal100.eu)
+
+## Appendix: method and data [#appendix]
+
+**Data**
+
+- All NAP 2026 files on VNBdigital, retrieved on 30 November 2026: 87 operators, 258 files (88 PDF, 170 XLSX).
+- Grid maps: every map page in the reports, reviewed on 15 November 2026.
+- 2024 comparison: 83 plans from the first round.
+
+**Scoring**
+
+- Each criterion on a scale from 0 to 3.
+- Four areas, weighted equally; within an area, every criterion weighted equally.
+
+| Area | Criteria (0 / 1 / 2 / 3) |
+| --- | --- |
+| Format | Measure table (none / in the PDF / Excel / open format) · Completeness of the columns · Fill rate of mandatory fields (under 70 / 70–85 / 85–95 / at least 95%) |
+| Georeferencing | Location of measures (under 50% municipality / at least 50% municipality / at least 50% finer / coordinates) |
+| Grid maps | High- and medium-voltage content (none / areas / measures only / existing grid) · Format (none / raster under 200 dpi / raster from 200 dpi / vector) · Legend and base map |
+| Licence | none / not open (for example CC BY-ND) / open for part / open for everything |
+
+<Frame caption="Figure 5: Quality of format, georeferencing, maps, and licence in the 2026 grid expansion plans. The chart labels are in German.">
+  <img
+    alt="2026 quality of format, georeferencing, grid maps, and licence, by score. 86 of 87 operators have a machine-readable measure table, and none provide coordinates. The existing grid is shown by 17 operators at high voltage and 18 at medium voltage. 14 operators license every file openly."
+    src="./2026-12-15-netzausbauplaene-2026/abbildung-5-bewertung.png"
+  />
+</Frame>
+
+**How we reviewed the files**
+
+- Tables: scored automatically.
+- Report text: scored with the support of AI against a fixed rubric. Every score is backed by a verbatim quotation; all 783 quotations were checked automatically against the reports.
+- Grid maps: checked visually, with AI support.
+- Samples were checked by hand.
+
+**Limits**
+
+- Almost all of the files are drafts in the consultation.
+- We did not have the BNetzA survey form or the guidance note.
+- The results are preliminary. We are not publishing scores for individual operators.
+
+<Credits />
