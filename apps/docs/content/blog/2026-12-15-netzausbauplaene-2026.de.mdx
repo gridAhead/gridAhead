@@ -1,0 +1,226 @@
+---
+title: Veröffentlichung der Netzausbaupläne 2026
+type: blog
+date: 2026-12-15
+authors:
+  - name: Goal100
+    url: https://goal100.org/
+  - name: Reiner Lemoine Institut
+    url: https://reiner-lemoine-institut.de/
+description: Ein Schritt zu besseren Daten, aber noch keine offenen Netzdaten. Positionspapier von gridAhead zur Veröffentlichung auf VNBdigital.
+---
+
+import Credits from "../../components/Credits.astro";
+import BlogMeta from "../../components/BlogMeta.astro";
+
+<BlogMeta />
+
+
+_Positionspapier von gridAhead, dem Open-Data-Projekt vom Reiner Lemoine Institut (RLI) und von Goal100, anlässlich der Veröffentlichung der Netzausbaupläne auf [VNBdigital](https://www.vnbdigital.de/) nach §§ [14d](https://www.gesetze-im-internet.de/enwg_2005/__14d.html), [14e](https://www.gesetze-im-internet.de/enwg_2005/__14e.html) EnWG._
+
+Der Netzausbau gehört zu den dringlichsten Fragen der Energiewende. Die Netzausbaupläne der Verteilnetzbetreiber könnten helfen, diese besser umzusetzen: Kommunen, Projektentwicklung, Forschung und Politik sehen darin, wo Engpässe drohen und wann das Netz wächst. Für ihre Arbeit müssen all diese Akteure mit den Daten gut arbeiten können.
+
+Wir haben alle 258 Dateien von den 87 Verteilnetzbetreibern ausgewertet, die bis Ende November einen Netzausbauplan auf VNBdigital veröffentlicht haben, und sie mit der ersten Veröffentlichung von 2024 verglichen. Unsere Bilanz: Das Format hat sich deutlich verbessert, doch die Daten bleiben schwer nutzbar; außerdem zeigen die meisten Netzkarten weniger als zuvor. Auf Basis unserer Auswertungen sehen wir Handlungsbedarf und formulieren die folgenden Empfehlungen.
+
+## Vier Handlungsempfehlungen [#recommendations]
+
+An die Bundesnetzagentur (BNetzA) und die Netzbetreiber:
+
+1. **Fortschritt beim Format sichern und verbindlich machen.** 86 von 87 Netzbetreibern veröffentlichen ihre Maßnahmen als Excel-Tabelle, 2024 tat das keiner. Das ist ein großer Fortschritt in Richtung maschinenlesbare Daten. Die BNetzA sollte das Format per Festlegung regeln, mit öffentlicher Formatbeschreibung und einem offenen Datenformat wie CSV mit Schema, statt XLSX. So lassen sich alle Pläne ohne Handarbeit bundesweit zusammenführen und vergleichen.
+2. **Ortsbezug je Maßnahme veröffentlichen.** Noch kein Netzbetreiber liefert Koordinaten. Bei 37 Netzbetreibern lässt sich nicht einmal die Hälfte der Maßnahmen einer Gemeinde zuordnen. Damit sich ablesen lässt, wo neue Anschlusskapazität entsteht, ist mindestens die Angabe der Gemeinde nötig. Zuverlässig verorten lassen sich die Maßnahmen aber erst, wenn das betroffene Umspannwerk, die Station oder die Leitung genannt wird. Wir regen daher an, für jede Maßnahme verbindlich mindestens die Gemeinde und das betroffene Netzbetriebsmittel (z. B. Umspannwerk, Station oder Leitung) anzugeben, idealerweise mit Koordinaten.
+3. **Netzkarten verbessern statt reduzieren.** 2024 zeigten 60 Netzbetreiber ihr Hochspannungsnetz und 72 ihr Mittelspannungsnetz, 2026 ist das nur noch bei 17 bzw. 18 der Fall. Es braucht eine einheitliche Regel, welche Netzinformationen in welcher Genauigkeit gezeigt werden. Ohne das bestehende Netz lassen sich Maßnahmen und Engpässe räumlich schwer einordnen. Gegen Sicherheitsbedenken hilft diese Intransparenz nicht, denn sichtbare Leitungen und Umspannwerke sind öffentlich bekannt. Schutzwürdige Daten sollen hingegen weiter geschützt bleiben. Wir schlagen für die Netzkarten daher die verbindliche Vorgabe von Vektor-Datenformaten, bestenfalls georeferenziert, und eine Mindestauflösung für Rasterdaten vor.
+4. **Offene Lizenz als Standard.** 201 von 258 Dateien tragen derzeit noch keine Lizenzangabe, nur 13 Maßnahmentabellen stehen unter der Lizenz CC BY 4.0. Ohne klare Lizenz dürfen Dritte die Daten nicht rechtssicher aufbereiten und weitergeben. Daher sollte es zum Standard werden, bei VNBdigital alle Bestandteile offen zu lizenzieren.
+
+## 1. Hintergrund [#background]
+
+Die größeren deutschen Verteilnetzbetreiber müssen alle zwei Jahre einen Netzausbauplan (NAP) vorlegen und veröffentlichen ihn auf der gemeinsamen Plattform VNBdigital, die vom BDEW betrieben wird. Die Pläne zeigen, wo die Betreiber Engpässe sehen, welche Maßnahmen sie planen und bis wann. Ob neue Wind- und Solarparks, Speicher, Rechenzentren oder Industrieansiedlungen ans Netz gehen können, hängt davon ab, wie schnell diese Maßnahmen umgesetzt werden.
+
+Die erste Veröffentlichung dieser Pläne erschien 2024 ausschließlich als PDF. Das RLI hat die BNetzA daraufhin gemeinsam mit einem Bündnis aus Forschung, Wirtschaft und Verbänden in einem [offenen Brief](https://reiner-lemoine-institut.de/offener-brief-an-bnetza-netzdaten-besser-nutzbar-machen/) auf die Schwierigkeiten bei der Nutzbarkeit aufmerksam gemacht und sich mit drei Maßnahmenvorschlägen zur Verbesserung an die Behörde gewandt:
+
+1. Ein einheitliches, maschinenlesbares und georeferenziertes Datenformat mit zentraler Datenbank einführen,
+2. Qualitätsvorgaben für Netzkarten machen und
+3. eine einheitliche offene Lizenz für alle Daten verwenden.
+
+Ende Oktober 2026 ist die zweite Runde der Netzausbaupläne erschienen.
+
+## 2. Was wir untersucht haben [#scope]
+
+Ausgewertet haben wir alle Berichte, Maßnahmentabellen und Datenblätter, die bis zum 30.11.2026 auf VNBdigital veröffentlicht waren. Wir haben sie anhand der Maßnahmen des offenen Briefs und der Pflichtinhalte nach § 14d Abs. 4 EnWG bewertet.
+
+Jedes Kriterium bewerten wir auf einer Skala von 0 (fehlt) bis 3 (erfüllt). Die Kriterien sind in vier Bereiche gegliedert: Format, Georeferenzierung, Netzkarten und Lizenz. Für Format, Karten und Lizenz vergleichen wir die Daten mit den Veröffentlichungen aus 2024. Methode und Datengrundlage sind im [Anhang](#appendix) zu finden.
+
+## 3. Bilanz [#findings]
+
+| Bereich | 2024 | 2026 | Trend | Kurz |
+| --- | --- | --- | --- | --- |
+| Format | ca. 1 | 2,1 | ▲ | Maßnahmentabellen fast überall als Excel in einheitlicher Struktur |
+| Georeferenzierung | 0 | 0,6 | ► | Weiterhin keine Koordinaten, oft nicht einmal eine Gemeinde |
+| Netzkarten | 2,1 | 1,5 | ▼ | Bestandsnetz verschwindet aus den Karten |
+| Lizenz | 0 | 0,5 | ▲ | Erste offene Lizenzen, meist aber keine Angabe |
+
+Mittelwerte über die Netzbetreiber, 0 = fehlt, 3 = erfüllt.
+
+<Frame caption="Abbildung 1: Bilanz Netzausbaupläne 2026 und Vergleich mit 2024">
+  <img
+    alt="Bilanz der Netzausbaupläne 2026 gegenüber 2024. Format steigt von etwa 1,0 auf 2,1, Georeferenzierung von 0,0 auf 0,6, Lizenz von 0,0 auf 0,5. Netzkarten sinken von 2,1 auf 1,5. Skala von 0 (fehlt) bis 3 (erfüllt)."
+    src="./2026-12-15-netzausbauplaene-2026/abbildung-1-bilanz.png"
+  />
+</Frame>
+
+### 3.1 Was besser geworden ist [#improved]
+
+- **Maschinenlesbare Maßnahmen:** 86 von 87 Netzbetreibern veröffentlichen ihre Maßnahmen als Excel-Tabelle; 2024 tat das keiner. 61 nutzen die vollständige Spaltenstruktur, und die Pflichtangaben sind im Median zu 91 % befüllt. Das ist der größte Fortschritt und ein klarer Erfolg der gemeinsamen Vorlage, die die BNetzA 2026 eingeführt hat.
+- **Erste offene Lizenzen:** 2024 fanden wir in keinem einzigen Plan eine Lizenzangabe. 2026 stehen 13 Maßnahmentabellen und 12 Datenblätter unter der offenen Lizenz CC BY 4.0.
+- **Einheitliche Kennzahlen:** Annahmen zum Regionalszenario und der Ausbaubedarf bis 2045 werden fast überall in Zahlen angegeben.
+
+### 3.2 Was schlechter geworden ist [#worse]
+
+- **Netzkarten zeigen weniger:** 2024 zeigten 60 Netzbetreiber ihr Hochspannungs- und 72 ihr Mittelspannungsnetz. 2026 sind es noch 17 bzw. 18. Die meisten Karten zeigen nur noch ausgewählte Maßnahmen oder Gebiete.
+- **Grund für die Reduktion:** Mehrere Betreiber verweisen auf ein Hinweispapier der BNetzA vom August 2026, nach dem das bestehende Netz „bewusst nicht abgebildet“ wird, oder auf den Schutz kritischer Infrastruktur. Die Karte des Bestandsnetzes erhält nur noch die BNetzA.
+- **Folge:** Damit werden die Karten schwieriger nutzbar.
+
+<Frame caption="Abbildung 2: Inhalte der Netzkarten in Netzausbauplänen 2024 und 2026">
+  <img
+    alt="Inhalte der Netzkarten 2024 und 2026. Hochspannung: Bestandsnetz bei 60 von 83 Betreibern 2024, bei 17 von 84 im Jahr 2026. Mittelspannung: 72 von 83 im Jahr 2024, 18 von 84 im Jahr 2026."
+    src="./2026-12-15-netzausbauplaene-2026/abbildung-2-netzkarten.png"
+  />
+</Frame>
+
+### 3.3 Was weiterhin fehlt [#missing]
+
+**Georeferenzierung**
+
+- Kein Netzbetreiber liefert Koordinaten oder Geodaten.
+- Bei 37 Netzbetreibern lässt sich nicht einmal die Hälfte der Maßnahmen einer Gemeinde zuordnen.
+- Wo genau Netze ausgebaut werden, bleibt damit meist offen, obwohl gerade das für Standortentscheidungen zählt.
+
+<Frame caption="Abbildung 3: Feinster Ortsbezug der Maßnahmen in Netzausbauplänen 2026">
+  <img
+    alt="Feinster Ortsbezug der Maßnahmen 2026. Kein Betreiber liefert Koordinaten. Bei 37 von 87 Netzbetreibern ist weniger als die Hälfte der Maßnahmen einer Gemeinde zuordenbar. Vier Betreiber verorten die Mehrheit genauer als auf Gemeindeebene."
+    src="./2026-12-15-netzausbauplaene-2026/abbildung-3-ortsbezug.png"
+  />
+</Frame>
+
+**Offene Lizenz als Standard**
+
+- 201 von 258 Dateien tragen derzeit keine Lizenzangabe.
+- Viele Berichte stehen unter der Lizenz CC BY-ND, die gerade Bearbeitungen ausschließt.
+- Kein Netzbetreiber stellt alle Bestandteile seines Plans unter eine offene Lizenz.
+
+<Frame caption="Abbildung 4: Lizenzen der in den Netzausbauplänen 2024 und 2026 veröffentlichten Dateien">
+  <img
+    alt="Lizenzen der Netzausbaupläne. 2024: alle 83 PDF-Pläne ohne Lizenzangabe. 2026: 13 von 86 Maßnahmentabellen und 12 von 84 Datenblättern unter CC BY 4.0, 31 von 88 Berichten unter CC BY-ND 4.0, der Rest ohne Lizenzangabe."
+    src="./2026-12-15-netzausbauplaene-2026/abbildung-4-lizenzen.png"
+  />
+</Frame>
+
+**Kartenstandards**
+
+- Karten sind weiterhin überwiegend Rasterbilder; Vektorkarten gibt es nur bei wenigen Betreibern.
+- Legenden, Symbole und Basiskarten sind uneinheitlich.
+- Nur ein Drittel der Karten zeigt eine Hintergrundkarte mit Orten.
+
+**Zentrale Datenbank**
+
+- VNBdigital hat den Charakter einer Dokumentenablage. Die Nutzbarkeit würde sich erhöhen durch eine öffentliche Schnittstelle für Dritte, die Möglichkeit zum Gesamtdownload und mit Zugriff auf einen zusammengeführten Datensatz.
+
+**Öffentliche Formatbeschreibung**
+
+- Die Tabellen wurden nach Angaben der Netzbetreiber auf Grundlage eines Erhebungsbogens der BNetzA erstellt. Eine öffentliche Beschreibung der Felder und zulässigen Werte gibt es nicht. Ohne sie lassen sich Felder, Auswahlwerte und Platzhalter nicht sicher deuten.
+- Wir finden darin fehlerhafte Einträge wie z. B. Standardwerte, Platzhalterdaten wie das Jahr 2099 und unvollständige Angaben zu Verzögerungen.
+
+## 4. Sicherheit und Transparenz sind kein Widerspruch [#security]
+
+Der Schutz kritischer Infrastruktur ist ein berechtigtes Anliegen, das wir sehr ernst nehmen. Gerade deshalb lohnt es sich, genau hinzusehen, welche Informationen schützenswert sind und welche nicht.
+
+- **Sichtbare Anlagen sind längst bekannt.** Hochspannungsleitungen und Umspannwerke sind vom Boden und auf Satellitenbildern sichtbar. Sie stehen seit Jahren in frei verfügbaren Kartenwerken wie OpenStreetMap, und diese Daten liegen weltweit in unzähligen Kopien vor. Wer Schaden anrichten will, kommt mit geringem Aufwand an diese Informationen. Wer das Netz voranbringen will oder darauf angewiesen ist, z. B. Kommunen, Projektentwickler\*innen und Forschung, wird durch die Zurückhaltung dagegen ausgebremst.
+- **Netzausbaupläne enthalten keine Sicherheitsinformationen.** Sie beschreiben geplante Maßnahmen, Engpassregionen und Zeitpläne. Für einen Angriff relevante Details wie Betriebszustände, Schalthandlungen oder Schutzkonzepte gehören nicht dazu.
+- **Planungsdaten sind keine Betriebsdaten.** Netzausbaupläne sind Planungsdaten. Betriebsdaten wie die aktuelle Auslastung und Schaltzustände sowie Mess- und Steuerdaten sind eigene Klassen mit eigenen Zugriffsregeln. Die Arbeit von Kommunen, Projektentwicklung, Forschung und Politik erfordert nur die Veröffentlichung der Planungsdaten.
+- **Schutzwürdiges bleibt geschützt.** Vertraulich bleiben sollten z. B. Sicherheits- und Schutzkonzepte, Leit- und Softwaresysteme, Standorte von Überwachungstechnik und exakte Verläufe nicht sichtbarer Erdkabel. Die Bereitstellung dieser Daten fordern wir ausdrücklich nicht.
+- **Sicherheit entsteht durch Schutz, nicht durch Verbergen.** Wirksam sind physischer Schutz gefährdeter Punkte, Redundanz und schnelle Wiederherstellung. Ein System sollte so gebaut sein, dass es auch dann sicher ist, wenn ein Angreifer es kennt (Kerckhoffs’sches Prinzip). Breite öffentliche Kenntnis der Infrastruktur hilft zudem, Schwachstellen zu erkennen und Störungen schneller zu beheben.
+- **Offen statt nur für registrierte Fachleute.** Ein Zugang nur nach Anmeldung schließt Kommunen, Bürgerenergieprojekte, Forschung und Öffentlichkeit aus, die ebenfalls mit den Plänen arbeiten. Weiterverwenden lassen sich die Daten zudem nur mit einer offenen Lizenz.
+
+## 5. Was jetzt passieren muss [#next]
+
+### 5.1 So kann die BNetzA helfen [#bnetza]
+
+1. **Vorgaben öffentlich und verbindlich machen**
+   - Eine öffentliche Formatbeschreibung bereitstellen: Felder, Datentypen, zulässige Werte, Umgang mit fehlenden Angaben.
+   - Je Maßnahme eine eindeutige ID, die über die Runden gleich bleibt, mit Status und Zieljahr. So lässt sich jede Maßnahme von Runde zu Runde verfolgen und prüfen, ob sie sich verändert.
+   - Das Format per Festlegung nach § 14d Abs. 5 EnWG verbindlich regeln, mit offenen Datenformaten und einer Prüfung beim Hochladen: Maßnahmen als CSV oder JSON mit Schema, Ortsangaben und Karten als GeoPackage oder GeoJSON. Eine Excel-Datei kann als lesbare Fassung bleiben.
+2. **Georeferenzierung einführen**
+   - Je Maßnahme einen Ortsbezug angeben lassen: mindestens Gemeindeschlüssel, besser Umspannwerk oder Station, bei Leitungen die Endpunkte. Idealerweise mit Koordinaten.
+3. **Netzkarten verbessern statt reduzieren**
+   - Eine einheitliche Regel festlegen, welche Netzinformationen in welcher Genauigkeit veröffentlicht werden (siehe [Abschnitt 4](#security)).
+   - Das Hochspannungsnetz und die Umspannwerke wieder öffentlich darstellen.
+   - Engpassregionen für alle Ebenen ausweisen.
+   - Vektorformat, einheitliche Legenden und eine einheitliche Basiskarte vorgeben.
+4. **Offene Lizenz vorschreiben**
+   - Alle Bestandteile der Netzausbaupläne unter CC BY 4.0 oder DL-DE-BY-2.0, als Standard auf VNBdigital.
+5. **VNBdigital zur Datenplattform ausbauen**
+   - Offene, dokumentierte und interoperable Schnittstelle (API) und Gesamtdownload, damit Netzanschlussportale und Planungswerkzeuge die geplanten Maßnahmen und Kapazitäten direkt übernehmen können.
+   - Versionen für Entwurf und Endfassung.
+
+### 5.2 So können die Netzbetreiber helfen, ab sofort und ohne neue Vorgaben [#operators]
+
+1. Die Endfassungen vollständig unter CC BY 4.0 veröffentlichen.
+2. Die vollständige Tabellenstruktur nutzen und Pflichtfelder ohne Platzhalter und Standardwerte befüllen.
+3. Je Maßnahme mindestens Gemeinde bzw. Umspannwerk oder Station angeben, mit Jahr der Inbetriebnahme und Kapazitätsänderung.
+
+## 6. Über gridAhead [#about]
+
+gridAhead ist ein Open-Source- und Open-Data-Projekt des RLI und von Goal100. Wir führen die auf VNBdigital veröffentlichten Netzausbaupläne zu einem offenen, georeferenzierten Datensatz zusammen. Methoden und Code stehen auf [www.gridahead.org](https://www.gridahead.org) und [github.com/gridAhead/gridAhead](https://github.com/gridAhead/gridAhead) zur Verfügung, die Daten folgen.
+
+Wir laden die BNetzA, Netzbetreiber und alle Nutzenden von Netzausbaudaten ein, sich an gridAhead zu beteiligen und stehen jederzeit zum Austausch rund um das Thema offene Netzdaten zur Verfügung.
+
+## 7. Kontakt [#contact]
+
+**Reiner Lemoine Institut**
+
+Projektleitung: Jonathan Amme, Wissenschaftlicher Mitarbeiter, Forschungsbereich Transformation von Energiesystemen, [jonathan.amme@rl-institut.de](mailto:jonathan.amme@rl-institut.de)
+
+**Goal100**
+
+Projektleitung: Jakob Ortmann, Mitgründer von Goal100 GmbH, [kontakt@goal100.eu](mailto:kontakt@goal100.eu)
+
+## Anhang: Methode und Datengrundlage [#appendix]
+
+**Datengrundlage**
+
+- Alle NAP-2026-Dateien auf VNBdigital, abgerufen am 30.11.2026: 87 Netzbetreiber, 258 Dateien (88 PDF, 170 XLSX).
+- Netzkarten: alle Kartenseiten der Berichte, ausgewertet am 15.11.2026.
+- Vergleich 2024: 83 Pläne der ersten Runde.
+
+**Bewertung**
+
+- Jedes Kriterium auf einer Skala von 0 bis 3.
+- Vier Bereiche, gleich gewichtet; innerhalb eines Bereichs alle Kriterien gleich.
+
+| Bereich | Kriterien (0 / 1 / 2 / 3) |
+| --- | --- |
+| Format | Maßnahmentabelle (keine / im PDF / Excel / offenes Format) · Vollständigkeit der Spalten · Füllgrad der Pflichtangaben (unter 70 / 70–85 / 85–95 / mindestens 95 %) |
+| Georeferenzierung | Ortsbezug der Maßnahmen (unter 50 % Gemeinde / mindestens 50 % Gemeinde / mindestens 50 % genauer / Koordinaten) |
+| Netzkarten | Inhalt Hoch- und Mittelspannung (keine / Gebiete / nur Maßnahmen / Bestandsnetz) · Format (keine / Raster unter 200 dpi / Raster ab 200 dpi / Vektor) · Legende und Basiskarte |
+| Lizenz | keine / nicht offen (z. B. CC BY-ND) / offen für einen Teil / offen für alles |
+
+<Frame caption="Abbildung 5: Qualität von Format, Georeferenzierung, Karten und Lizenz in Netzausbauplänen 2026">
+  <img
+    alt="Qualität von Format, Georeferenzierung, Netzkarten und Lizenz 2026, je Bewertungsstufe. 86 von 87 Betreibern haben eine maschinenlesbare Maßnahmentabelle, keiner Koordinaten. Das Bestandsnetz zeigen 17 Betreiber in der Hochspannung und 18 in der Mittelspannung. 14 Betreiber lizenzieren alle Dateien offen."
+    src="./2026-12-15-netzausbauplaene-2026/abbildung-5-bewertung.png"
+  />
+</Frame>
+
+**Auswertung**
+
+- Tabellen: automatisch ausgewertet.
+- Berichtstexte: mit Unterstützung von KI anhand eines festen Bewertungsrasters. Jede Einstufung ist mit einem wörtlichen Zitat belegt; alle 783 Zitate wurden automatisch gegen die Berichte geprüft.
+- Netzkarten: mit KI-Unterstützung visuell geprüft.
+- Stichproben wurden von Hand kontrolliert.
+
+**Grenzen**
+
+- Fast alle Dateien sind Entwürfe im Stellungnahmeverfahren.
+- Erhebungsbogen und Hinweispapier der BNetzA lagen uns nicht vor.
+- Die Ergebnisse sind vorläufig; Bewertungen je Netzbetreiber veröffentlichen wir nicht.
+
+<Credits locale="de" />
