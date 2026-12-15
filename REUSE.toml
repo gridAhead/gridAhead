@@ -6,6 +6,7 @@ SPDX-PackageDownloadLocation = "https://github.com/gridAhead/gridAhead"
 # - Code and configuration: Apache-2.0
 # - Website prose (apps/docs/content/): CC-BY-4.0
 # - Website graphics (apps/docs/public/images/): CC-BY-4.0
+# - Downloads (apps/docs/public/downloads/): CC-BY-4.0
 # - Citation metadata (CITATION.cff): CC0-1.0
 # - Logos and icons: LicenseRef-AllRightsReserved (not openly licensed)
 #
@@ -57,6 +58,15 @@ SPDX-FileCopyrightText = [
     "2026 Reiner Lemoine Institut gGmbH",
     "2026 Goal100 GmbH",
     "2026 Bundesamt für Kartographie und Geodäsie (BKG), dl-de/by-2-0, modified",
+]
+SPDX-License-Identifier = "CC-BY-4.0"
+
+# Downloads (position papers). CC BY 4.0 as stated in each document.
+[[annotations]]
+path = "apps/docs/public/downloads/**"
+SPDX-FileCopyrightText = [
+    "2026 Reiner Lemoine Institut gGmbH",
+    "2026 Goal100 GmbH",
 ]
 SPDX-License-Identifier = "CC-BY-4.0"
 
